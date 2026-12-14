@@ -4,6 +4,10 @@
 
 这里按独立版本发布 SDK3 插件。每个 Release 的附件是一组完整插件 ZIP 和 `SHA256SUMS.txt`。请下载附件，不要使用 GitHub 自动生成的源码归档。
 
+## QQNT Windows x64 预览版 [v0.1.3-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.1.3-rc.1)
+
+本次仅更新 [QQNT 插件](https://github.com/OhMyMeme/OhMyMeme/tree/742a4741/plugins/source.qqnt)。在「更多 → 插件」中刷新官方仓库，选择 QQNT 升级至 `0.1.3`。打开面板后自动检测默认目录和账号，自定义目录可手动选择。已通过模拟测试，尚未验收真实账号。
+
 ## Windows x64 预览版 [v0.1.1-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.1.1-rc.1)
 
 十个插件的包内版本为 `0.1.1`，可从 `0.1.0` 升级。需要携带独立 CPython 3.12 x64 和原生启动器的 SDK3 宿主。已在 Windows x64 隔离环境验证启动和握手，尚未验收真实账号、设备或远端同步。
