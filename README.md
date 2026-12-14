@@ -1,8 +1,26 @@
-# OhMyMeme 插件发行仓库
+# OhMyMeme 官方插件
 
 [下载插件](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases) · [宿主项目](https://github.com/OhMyMeme/OhMyMeme)
 
-这里按独立版本发布 SDK3 插件。每个 Release 的附件是一组完整插件 ZIP 和 `SHA256SUMS.txt`。请下载附件，不要使用 GitHub 自动生成的源码归档。
+这里维护 SDK3 插件源码和发行包。安装时请在 OhMyMeme 的「更多 → 插件」中选择官方仓库，或下载 Release 附件中的平台 ZIP。GitHub 自动生成的源码归档不能直接安装。
+
+| 用途 | 源码、配置说明与测试 |
+| --- | --- |
+| 导入与提取 | [QQNT](source.qqnt/) · [手机版 QQ](source.qq-mobile/) · [Telegram](source.telegram/) · [抖音](source.douyin/) · [微信](source.wechat/) |
+| 远程同步 | [FTP](sync.ftp/) · [WebDAV](sync.webdav/) · [S3](sync.s3/) · [R2](sync.r2/) |
+| 局域网 | [设备互联](transport.lan/) |
+
+## 开发与提交
+
+主仓通过 `plugins/` 子模块固定这里的提交。构建工具从上级宿主工作区读取 SDK 和工具链。按[主仓源码运行说明](https://github.com/OhMyMeme/OhMyMeme/tree/architecture-optimization#从源码运行)完成递归克隆和环境准备后，以下命令均在宿主根目录执行。
+
+```bash
+git -C plugins switch -c my-plugin-change
+mise exec -- python plugins/tools/build.py inventory
+mise exec -- python plugins/tools/build.py checks qa --plugin source.qqnt --execute
+```
+
+修改插件时先在本仓库提交并推送，再在主仓更新 `plugins` 引用。插件版本由包内 `plugin.json` 和 `pyproject.toml` 共同声明。[index.json](index.json) 仅记录可供客户端安装的版本，源码可以领先于它。发布时先核对 Release 附件及 `SHA256SUMS.txt`，再更新索引。参见[公开索引契约](https://github.com/OhMyMeme/OhMyMeme/blob/architecture-optimization/docs/plugin-repositories.md)。
 
 ## QQNT Windows x64 预览版 [v0.1.3-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.1.3-rc.1)
 

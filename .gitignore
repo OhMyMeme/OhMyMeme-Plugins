@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+node_modules/
+build/
+dist/
+/*/payloads/
+*.exe
+*.db
+cache/
+mise.local.*
+.DS_Store
