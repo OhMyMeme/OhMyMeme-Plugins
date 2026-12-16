@@ -26,11 +26,17 @@ mise exec -- python plugins/tools/build.py checks qa --plugin source.qqnt --exec
 
 本次仅更新 [QQNT 插件](https://github.com/OhMyMeme/OhMyMeme/tree/742a4741/plugins/source.qqnt)。在「更多 → 插件」中刷新官方仓库，选择 QQNT 升级至 `0.1.3`。打开面板后自动检测默认目录和账号，自定义目录可手动选择。已通过模拟测试，尚未验收真实账号。
 
+## 同步插件 Windows x64 预览版 [v0.1.2-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.1.2-rc.1)
+
+FTP / 显式 FTPS、WebDAV、S3 / OSS 和 Cloudflare R2 的包内版本为 `0.1.2`。在「更多 → 插件」刷新官方仓库后可从 `0.1.1` 升级，也可下载完整离线 ZIP 手动安装。FTP 和 WebDAV 为 `py3-none-any` 通用包，S3 和 R2 为 `cp312-cp312-win_amd64` 包。
+
+四包均已通过 Windows x64 隔离安装、worker 握手和退出验证。真实远端同步与桌面交互尚待验收。旧版远端 `meme-index.json` 由支持迁移的宿主在手动上传预览确认后升级。
+
 ## Windows x64 预览版 [v0.1.1-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.1.1-rc.1)
 
 十个插件的包内版本为 `0.1.1`，可从 `0.1.0` 升级。需要携带独立 CPython 3.12 x64 和原生启动器的 SDK3 宿主。已在 Windows x64 隔离环境验证启动和握手，尚未验收真实账号、设备或远端同步。
 
-在主窗口打开「更多 → 插件」，选择官方仓库，预览安装或升级。请核对来源和权限，按提示重启。公开[仓库索引](index.json)包含本次预览版，单独的「查找官方插件」只查询稳定 Release。插件源码见[宿主仓库](https://github.com/OhMyMeme/OhMyMeme/tree/16dc01b/plugins)。
+在主窗口打开「更多 → 插件」，选择官方仓库，预览安装或升级。请核对来源和权限，按提示重启。[公开仓库索引](index.json)列出各插件当前可安装版本。单独的「查找官方插件」只查询稳定 Release。本次预览版源码见[宿主仓库](https://github.com/OhMyMeme/OhMyMeme/tree/16dc01b/plugins)。
 
 ### 手动安装
 

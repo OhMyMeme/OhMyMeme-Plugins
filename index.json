@@ -84,14 +84,14 @@
       "id": "sync.ftp",
       "name": "FTP / 显式 FTPS",
       "description": "通过 FTP 或显式 FTPS 同步图库。（预览版）",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "py3-none-any",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-sync.ftp-v0.1.1-py3-none-any.zip",
-          "sha256": "54e156f0e012eda319917189c84e03ac65675913f3a85f5f1b150a314b2f278b"
+          "ref": "v0.1.2-rc.1",
+          "name": "OhMyMeme-extension-sync.ftp-v0.1.2-py3-none-any.zip",
+          "sha256": "dc28661ccdec26d79031c3acec9d064c50acf9a9a5487fbcaffedc368840a910"
         }
       ]
     },
@@ -99,14 +99,14 @@
       "id": "sync.r2",
       "name": "Cloudflare R2",
       "description": "通过 Cloudflare R2 同步图库。（预览版）",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-sync.r2-v0.1.1-cp312-cp312-win_amd64.zip",
-          "sha256": "c6e512fec92b7335cfc9f224dbb03b482dc74a21cea5e1c6b99bc2c9888fec95"
+          "ref": "v0.1.2-rc.1",
+          "name": "OhMyMeme-extension-sync.r2-v0.1.2-cp312-cp312-win_amd64.zip",
+          "sha256": "f97fcafbb87a69a5115dbc74ab3986274ff06aad840b6b63be67360e4cf0830a"
         }
       ]
     },
@@ -114,14 +114,14 @@
       "id": "sync.s3",
       "name": "S3 / OSS",
       "description": "通过 S3 兼容存储同步图库。（预览版）",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-sync.s3-v0.1.1-cp312-cp312-win_amd64.zip",
-          "sha256": "f8968a17ece91f27ba114445a53424898289edef718fa7403bc10b0c615a584d"
+          "ref": "v0.1.2-rc.1",
+          "name": "OhMyMeme-extension-sync.s3-v0.1.2-cp312-cp312-win_amd64.zip",
+          "sha256": "6a70b754782635949b5ff3a91020bf53bd031b8a857eba2c18e2ae101435483f"
         }
       ]
     },
@@ -129,14 +129,14 @@
       "id": "sync.webdav",
       "name": "WebDAV",
       "description": "通过 WebDAV 同步图库。（预览版）",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "py3-none-any",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-sync.webdav-v0.1.1-py3-none-any.zip",
-          "sha256": "0a9ab4bf677d06c77df64494b23c8f307577d7b76851bf4138ead628d5e1646d"
+          "ref": "v0.1.2-rc.1",
+          "name": "OhMyMeme-extension-sync.webdav-v0.1.2-py3-none-any.zip",
+          "sha256": "147cc237b8b733a792e4418e93151db33918c77b81a960bbff5c418fb4787da0"
         }
       ]
     },
