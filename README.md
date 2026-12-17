@@ -22,6 +22,10 @@ mise exec -- python plugins/tools/build.py checks qa --plugin source.qqnt --exec
 
 修改插件时先在本仓库提交并推送，再在主仓更新 `plugins` 引用。插件版本由包内 `plugin.json` 和 `pyproject.toml` 共同声明。[index.json](index.json) 仅记录可供客户端安装的版本，源码可以领先于它。发布时先核对 Release 附件及 `SHA256SUMS.txt`，再更新索引。参见[公开索引契约](https://github.com/OhMyMeme/OhMyMeme/blob/architecture-optimization/docs/plugin-repositories.md)。
 
+## Telegram Desktop Windows x64 预览版 [v0.2.0-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.2.0-rc.1)
+
+在「更多 → 插件」刷新官方仓库，单独升级 Telegram Desktop 至 0.2.0。支持账号、Bot 和本地缓存分组导入，详见[使用说明](source.telegram/README.md)。建议搭配支持分组导入的 OhMyMeme prerelease-0.8.3 或更新的兼容版本。WebM 转换需要手动选择 ffmpeg。
+
 ## QQNT Windows x64 预览版 [v0.1.3-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.1.3-rc.1)
 
 本次仅更新 [QQNT 插件](https://github.com/OhMyMeme/OhMyMeme/tree/742a4741/plugins/source.qqnt)。在「更多 → 插件」中刷新官方仓库，选择 QQNT 升级至 `0.1.3`。打开面板后自动检测默认目录和账号，自定义目录可手动选择。已通过模拟测试，尚未验收真实账号。

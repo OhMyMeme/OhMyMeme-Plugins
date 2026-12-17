@@ -53,15 +53,15 @@
     {
       "id": "source.telegram",
       "name": "Telegram Desktop",
-      "description": "导入 Telegram 贴纸。（预览版）",
-      "version": "0.1.1",
+      "description": "从 Telegram 账号、Bot 贴纸包链接或本地缓存分组导入贴纸，支持动图转换。（预览版）",
+      "version": "0.2.0",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-source.telegram-v0.1.1-cp312-cp312-win_amd64.zip",
-          "sha256": "2429e810000b38bf085ce23382cd0aab3bc8838daf8ba8b5fe2831f1720c07ca"
+          "ref": "v0.2.0-rc.1",
+          "name": "OhMyMeme-extension-source.telegram-v0.2.0-cp312-cp312-win_amd64.zip",
+          "sha256": "1b7737db4521a7f4345137da2de3af0842259ad1ff0aff8b7a0704b86277ce8f"
         }
       ]
     },
