@@ -3,24 +3,30 @@
 本包使用 SDK3 描述符及 `ohmymeme.plugins.v3` 入口；公共协议与能力协商见 [SDK 文档](https://github.com/OhMyMeme/OhMyMeme/blob/architecture-optimization/packages/plugin-sdk/README.md)。
 
 `create_plugin().register(registrar)` 注册 `inspect`、`pick-path`、`pick-tool`、
-`save-settings` 请求与 `import` 可取消任务。独立实例同步执行原有 TDF$/TDEF
+`save-settings` 请求与 `preview-packs`、`import-packs`、`import` 可取消任务。独立实例同步执行原有 TDF$/TDEF
 本地解密、WebM 转换及静态版本去重，不导入 `ohmymeme` 宿主模块，不另启任务线程。
-转换阶段仍使用最多四个插件内线程，任务退出前排空其 ffmpeg 子进程。
+本地缓存最多并行转换两张，按来源顺序提交，任务退出前排空 ffmpeg 子进程。
+
+## 导入贴纸包
+
+在线导入时先保存 Bot Token，按需填写代理地址。两者按密钥保存。每行粘贴一个贴纸包链接或短名，预览后选择需要的包。「导入标签」默认关闭，勾选后将贴纸 Emoji 合并到图片已有标签。下载最多同时进行四项，按包内顺序每批提交最多 20 张。
+
+每次导入创建 `TG-YYYY-MM-DD-HHmmss` 主分组。同秒重名时由图库追加序号。在线贴纸按包分组，离线导入归入「本地缓存」。同图在多个组中独立展示和排序，只存一份原图。重新导入会建立新批次，重试失败项则沿用原批次和标签选择。宿主重启后原任务令牌失效，需要重新预览。
 
 ## 配置与工具
 
-`plugin.json` 声明 `tdata_path`、`convert_webm`、`ffmpeg_path`；
+`plugin.json` 声明 `tdata_path`、`convert_webm`、`ffmpeg_path`、`output_format` 和 `quality`。
 旧 `tg_tdata_path` 先备份，旧绝对路径不能自动授权，须重新选择；原配置归档由宿主负责。空设置不会自动扫描默认 tdata。
 本地密码只允许 `import` 的 `passcode` 参数（`x-secret`），不会写入配置或日志。
 
 ffmpeg 仅使用用户通过插件界面显式选择的 file/execute grant；不查 PATH、不借用
-宿主 ffmpeg、不下载或安装工具。未选择且遇到需转换的 WebM 时返回 `no_ffmpeg`。
-转换为有损 q80 WebP，显式使用 `libvpx-vp9` 保留透明通道。
-关闭转换时 WebM 不会变成受支持的图片，由图库接收边界拒绝；静态 WebP 仍可导入。
+宿主 ffmpeg、不下载或安装工具。WebM 通过 `libvpx-vp9` 和 PAM 帧保留透明通道，TGS 由插件内的 `rlottie-python` 渲染。`convert_webm` 只控制本地 WebM。缺少工具时仍处理其他可用图片，只有 WebM 且缺少工具时报告 `no_ffmpeg`。
+
+`output_format` 可选动态 WebP（`webp`，默认）或透明 GIF（`gif`）。`quality` 支持 `small`、`standard`（默认）、`high`。转换受输入大小、像素总量、帧数和时长限制。合成单测不代表各平台原生库及工具验收通过。
 
 ## 公共 API 与 UI
 
-- `library.import@1/import_batch`：`items` 仅含 workspace 相对 `path`、`original_name`，消费 `imported_ids/rejected`。
+- `library.import@1/import_grouped_batch` 按 `collection_path` 和宿主签发的 `batch_token`、`collection_token` 提交工作区文件，逐项区分新增、复用、组内已有和拒绝。宿主缺少此能力时须升级。
 - `dialog@1/pick_path`：tdata 使用持久 directory/read，工具使用持久 file/execute；返回 `grants`，设置只存引用，使用前经 `resource@1.path.resolve` 解析。
 - `config@1/patch`：只写本插件命名空间，密码不属于配置 schema。
 - `context.workspace/settings/check_cancelled/report`：仅本次临时目录、窄配置、取消和进度。
@@ -47,8 +53,9 @@ grant 不是 OS 沙箱，撤权只影响后续 resolve；详见 [SDK 文档](htt
 
 描述符列出 CPython 3.12 的 Windows x64、Linux x64、macOS arm64/x64 payload 根；
 源码没有这些物化产物，必须报告 `payload_missing`（独立运行时也缺失时先报告
-`runtime_missing`），不能回退宿主 venv。尚未生成锁定 wheel 库存与正式 payload，
-临时目录原生原语原型不等于本插件生产解密或冻结交付验收。
+`runtime_missing`），不能回退宿主 venv。Windows x64 已用 20 个 wheel 组装临时开发 ZIP。
+Telethon 的依赖 `pyaes` 只有源码发行包，需在本插件显式声明，供离线构建器生成 wheel。
+跨平台正式制品、安装、真实账号和原生媒体转换仍待验收。
 
 直接单元测试：`mise exec -- python -m unittest discover -s plugins/source.telegram/tests -p test_*.py`。
 iframe 消息逻辑单元：`mise exec -- node --test plugins/source.telegram/tests/test_ui.cjs`，
@@ -57,6 +64,14 @@ iframe 消息逻辑单元：`mise exec -- node --test plugins/source.telegram/te
 的模块来源边界。使用临时假文件、mock 密钥/加密调用/ffmpeg/context，不读取真实
 账号、不联网、不启动真实进程。保留 `tests/runtime_probe.py` 作为显式隔离原型输入，
 默认单元命令不运行原生原语探针。没有执行浏览器、冻结、安装或设备验收。
+
+## 账号直连导入
+
+账号模式通过 Telethon 直连 Telegram，无需 Bot Token。先在设置中保存 `api_id` 与加密的 `api_hash`（可选复用的 `proxy_url`，支持 `http://`、`socks5://`、`socks5h://`），随后按需调用 `account-status`、`account-send-code`、`account-sign-in`（含两步验证）与 `account-logout`。
+
+会话（`account_session`）与登录待验状态（`account_pending_auth`）仅通过宿主 `config@1/patch` 写入 `x-secret: true` 加密配置，不暴露给 `save-settings`、UI 返回值、迁移规则或日志；退出登录会尽力执行远端登出并始终清除本地会话与待验状态。
+
+`account-list-packs` 支持按 `installed`、`archived`、`all` 列出并按关键字过滤，或使用 `scope="search"` 执行远端搜索与单包链接解析（跳过自定义 Emoji 包）。`account-import-packs` 复用 `online.import_packs`、分组令牌、后台继续、取消排空与仅重试失败项，不恢复扁平导入。
 
 ## 历史回归保留映射
 

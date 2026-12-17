@@ -4,19 +4,40 @@ import hashlib
 import logging
 import os
 import platform
+import shutil
 import struct
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
-from io import BytesIO
 from pathlib import Path
 from threading import RLock
 
 from ohmymeme_plugin_sdk import TaskCancelled
 from ohmymeme_plugin_sdk.rpc import RpcError
 
+from . import account, media, online
+from .media import detect_extension
+
 logger = logging.getLogger(__name__)
+
+_MEDIA_ERRORS = {
+    "no_ffmpeg": "请为 WebM 贴纸选择可执行的 FFmpeg 文件",
+    "ffmpeg_unsupported": "所选 FFmpeg 缺少 libvpx-vp9 解码器",
+    "webm_disabled": "WebM 转换已关闭",
+    "no_rlottie": "TGS 渲染需要插件包中的 rlottie-python",
+    "no_pillow": "图片处理需要插件包中的 Pillow",
+    "invalid_tgs": "TGS 文件损坏或包含不支持的资源",
+    "invalid_image": "图片文件损坏",
+    "unsupported_media": "无法识别媒体格式",
+    "media_limit": "媒体超过大小、尺寸或动画处理上限",
+    "media_timeout": "媒体处理超时",
+    "invalid_media_options": "动图格式或质量设置无效",
+    "webm_decode_failed": "WebM 解码失败",
+    "tgs_render_failed": "TGS 渲染失败",
+    "media_encode_failed": "动图编码失败",
+    "media_io_error": "无法读取或写入临时图片",
+}
 
 _TG_STATE = {
     "status": "idle",
@@ -27,6 +48,8 @@ _TG_STATE = {
     "total": 0,
     "done": 0,
     "imported": 0,
+    "linked": 0,
+    "already_member": 0,
     "rejected": 0,
     "convert_failed": 0,
     "skipped_static": 0,
@@ -233,47 +256,9 @@ def decrypt_tdef_file(path, key):
     return d.decrypt(rest)
 
 
-def detect_extension(data):
-    """通过魔数识别文件扩展名"""
-    if data[:3] == b"\xff\xd8\xff":
-        return ".jpg"
-    if data[:4] == b"\x89PNG":
-        return ".png"
-    if data[:4] == b"GIF8":
-        return ".gif"
-    if data[:4] == b"RIFF":
-        return ".webp" if data[8:12] == b"WEBP" else ""
-    if data[:4] == b"\x1a\x45\xdf\xa3":
-        return ".webm"
-    if data[4:8] == b"ftyp":
-        return ".mp4"
-    return ""
-
-
 def _check_ffmpeg(path):
     # 工具只能来自用户显式配置，不探测宿主 PATH。
     return bool(path and Path(path).is_absolute() and Path(path).is_file())
-
-
-def _validate_media(data, extension):
-    # 仅保留本地缓存需要的大小、魔数及图片解码准入。
-    if len(data) > 20 * 1024 * 1024:
-        raise ValueError("缓存文件超过 20MiB")
-    if detect_extension(data) != extension:
-        raise ValueError("缓存文件格式不匹配")
-    if extension == ".webp":
-        try:
-            from PIL import Image
-        except ImportError:
-            raise TelegramError(
-                "no_pillow", "插件缺少 Pillow 依赖，请使用完整插件包"
-            ) from None
-
-        with Image.open(BytesIO(data)) as image:
-            image.verify()
-        with Image.open(BytesIO(data)) as image:
-            if min(image.size) <= 0 or max(image.size) > 2560:
-                raise ValueError("缓存图片尺寸超限")
 
 
 def _gray_thumb(path, size=32):
@@ -295,8 +280,8 @@ def _thumb_diff(a, b, size=32):
     return sum(h * i for h, i in enumerate(hist)) / (size * size * 255.0)
 
 
-def _is_animated_webp(path):
-    """webp 是否多帧动画"""
+def _is_animated(path):
+    """判断图片是否有多帧。"""
     from PIL import Image as PILImage
 
     try:
@@ -307,7 +292,7 @@ def _is_animated_webp(path):
 
 
 def dedup_static_against_animated(webp_paths, threshold=0.02, check_cancelled=None):
-    """去掉与动画 webp 首帧内容一致的静态 webp（动态表情的静态版）"""
+    """去掉与动画首帧内容一致的静态 WebP，保留其他格式和原顺序。"""
     try:
         from PIL import Image as PILImage  # noqa: F401
     except ImportError:
@@ -317,9 +302,9 @@ def dedup_static_against_animated(webp_paths, threshold=0.02, check_cancelled=No
     for p in webp_paths:
         if check_cancelled:
             check_cancelled()
-        if p.lower().endswith(".webp") and _is_animated_webp(p):
+        if _is_animated(p):
             animated.append(p)
-        else:
+        elif p.lower().endswith(".webp"):
             static.append(p)
     if not animated or not static:
         return list(webp_paths), 0
@@ -333,22 +318,18 @@ def dedup_static_against_animated(webp_paths, threshold=0.02, check_cancelled=No
             continue
     if not anim_thumbs:
         return list(webp_paths), 0
-    keep = list(animated)
-    skipped = 0
+    skipped = set()
     for p in static:
         if check_cancelled:
             check_cancelled()
         try:
             t = _gray_thumb(p)
         except Exception:
-            keep.append(p)
             continue
         if any(_thumb_diff(t, at) < threshold for at in anim_thumbs):
             logger.info(f"skip static version of animated sticker: {p}")
-            skipped += 1
-        else:
-            keep.append(p)
-    return keep, skipped
+            skipped.add(p)
+    return [p for p in webp_paths if p not in skipped], len(skipped)
 
 
 class TelegramProvider:
@@ -358,7 +339,121 @@ class TelegramProvider:
         registrar.action("pick-path", self.pick_path)
         registrar.action("pick-tool", self.pick_tool)
         registrar.action("save-settings", self.save_settings)
+        registrar.action("preview-packs", self.preview_packs)
+        registrar.action("import-packs", self.import_packs)
+        registrar.action("account-status", self.account_status)
+        registrar.action("account-send-code", self.account_send_code)
+        registrar.action("account-sign-in", self.account_sign_in)
+        registrar.action("account-logout", self.account_logout)
+        registrar.action("account-list-packs", self.account_list_packs)
+        registrar.action("account-import-packs", self.account_import_packs)
         registrar.action("import", self.run_import)
+
+    def preview_packs(self, context, arguments):
+        # 预览只返回展示字段和稳定错误码，下载凭据留在任务内。
+        try:
+            return {**online.preview(context, arguments["text"]), "error_code": ""}
+        except online.BotError as exc:
+            return {"packs": [], "invalid_lines": [], "errors": [], "error_code": exc.code}
+
+    def import_packs(self, context, arguments):
+        # 复用统一分组导入主链，保持 Bot 模式默认客户端。
+        return self._run_import_packs(context, arguments, use_account=False)
+
+    def account_status(self, context, arguments):
+        # 返回本地账号配置与登录阶段状态，不联网也不回传密钥。
+        return account.status(context)
+
+    def account_send_code(self, context, arguments):
+        # 通过 Telethon 发起验证码请求，并加密保存待验会话。
+        return account.send_code(context, arguments["phone"])
+
+    def account_sign_in(self, context, arguments):
+        # 提交验证码或两步验证密码，成功后仅持久化加密会话。
+        return account.sign_in(
+            context,
+            code=arguments.get("code", ""),
+            password=arguments.get("password", ""),
+        )
+
+    def account_logout(self, context, arguments):
+        # 尽力远端登出并清除受保护存储中的会话与待验状态。
+        return account.logout(context)
+
+    def account_list_packs(self, context, arguments):
+        # 获取已安装、归档或搜索结果中的贴纸包摘要。
+        return account.list_packs(
+            context,
+            scope=arguments.get("scope", "all"),
+            query=arguments.get("query", ""),
+        )
+
+    def account_import_packs(self, context, arguments):
+        # 账号直连导入，复用与 import-packs 一致的分组令牌和失败重试流程。
+        return self._run_import_packs(context, arguments, use_account=True)
+
+    def _run_import_packs(self, context, arguments, *, use_account):
+        # 重试延续宿主签发的分组身份与首轮标签选择。
+        if not context.supports("library.import@1/import_grouped_batch"):
+            return {"packs": [], "totals": {}, "batch": {}, "retry": {},
+                    "error_code": "grouped_import_unsupported"}
+        retry = arguments.get("retry")
+        batch = deepcopy(arguments.get("batch"))
+        if retry is None and batch is None:
+            batch = {
+                "name": online.batch_name(),
+                "include_tags": arguments.get("include_tags", False),
+                "groups": {},
+            }
+        elif (
+            not retry or not batch or not isinstance(batch.get("groups"), dict)
+            or not isinstance(batch.get("name"), str)
+            or not batch["name"].strip()
+            or (batch["groups"] and not batch.get("batch_token"))
+            or any(not isinstance(token, str) or not token.strip() for token in (
+                batch.get("batch_token", "unused"), *batch["groups"].values()
+            ))
+            or type(batch.get("include_tags")) is not bool
+            or not set(arguments["names"]).issubset(retry)
+        ):
+            return {"packs": [], "totals": {}, "batch": {}, "retry": {}, "error_code": "invalid_retry"}
+
+        def submit(name, folder, items):
+            # 组内序号独立于当前传输批次，重试时保留原位置。
+            return online.submit_group(context, batch, name, folder, items)
+
+        self._context = context
+        try:
+            self._reset_state()
+            if use_account:
+                with account.AccountClient.from_context(context) as client:
+                    result = online.import_packs(
+                        context, arguments["names"], include_tags=batch["include_tags"],
+                        submit=submit, retry=retry, client=client,
+                    )
+            else:
+                result = online.import_packs(
+                    context, arguments["names"], include_tags=batch["include_tags"],
+                    submit=submit, retry=retry,
+                )
+            allocated = [pack["folder"] for pack in result["packs"] if pack["folder"]]
+            for name, entry in (retry or {}).items():
+                if name not in arguments["names"]:
+                    reserved = dict.fromkeys([*entry.get("allocated", []), *allocated])
+                    result["retry"][name] = {**entry, "allocated": list(reserved)}
+            return {**result, "batch": batch, "error_code": ""}
+        except media.MediaError as exc:
+            self._media_failure(exc)
+            raise
+        except online.BotError as exc:
+            if use_account:
+                account.clear_session_if_revoked(context, exc)
+            return {"packs": [], "totals": {}, "batch": batch, "retry": retry or {}, "error_code": exc.code}
+        finally:
+            try:
+                self._drain_processes()
+            finally:
+                self._context = None
 
     def inspect(self, context, arguments):
         # 校验当前授权；无效时仅返回常见目录的文本提示。
@@ -413,6 +508,7 @@ class TelegramProvider:
         self._log = logger
         self._ffmpeg_path = ""
         self._processes = set()
+        self._process_dirs = {}
         self._t0 = None
 
     def _update_tg(self, **kw):
@@ -446,8 +542,7 @@ class TelegramProvider:
 
     def _reset_state(self):
         self._t0 = None
-        for proc in tuple(self._processes):
-            self._reap_proc(proc)
+        self._drain_processes()
         self._update_tg(
             status="idle",
             progress=0,
@@ -457,11 +552,24 @@ class TelegramProvider:
             total=0,
             done=0,
             imported=0,
+            linked=0,
+            already_member=0,
             rejected=0,
             convert_failed=0,
             skipped_static=0,
             elapsed_s=0,
         )
+
+    def _drain_processes(self):
+        # 一个进程未退出时仍要尝试回收其他进程。
+        failure = None
+        for proc in tuple(self._processes):
+            try:
+                self._reap_proc(proc)
+            except TelegramError as error:
+                failure = error
+        if failure:
+            raise failure
 
     def _reap_proc(self, proc, timeout=5):
         """集中回收子进程：kill 后无条件 wait 回收，实际退出后才从活动集合移除"""
@@ -475,7 +583,7 @@ class TelegramProvider:
             # kill 后无条件 wait：真实子进程需 wait 才能回收（避免 zombie）
             try:
                 proc.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
+            except (subprocess.TimeoutExpired, OSError):
                 try:
                     proc.kill()  # 二次 SIGKILL 兜底，确保尽快退出
                 except Exception:
@@ -488,6 +596,11 @@ class TelegramProvider:
         if proc.poll() is not None:
             with self._lock:
                 self._processes.discard(proc)
+                folder = self._process_dirs.pop(proc, None)
+            if proc.stdout:
+                proc.stdout.close()
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
         else:
             self._update_tg(
                 status="error",
@@ -496,66 +609,97 @@ class TelegramProvider:
             )
             raise TelegramError("process_not_drained", "ffmpeg 尚未退出，不能完成任务")
 
-    def convert_webm_to_webp(self, webm_path, out_path, timeout=120):
-        """webm 转 animated webp: 有损(q80), 保持宽高比, 最长边 512"""
-        proc = None
-        try:
-            cmd = [
-                self._ffmpeg_path,
-                "-y",
-                "-c:v",
-                "libvpx-vp9",
-                "-i",
-                webm_path,
-                "-loop",
-                "1",
-                "-lossless",
-                "0",
-                "-quality",
-                "80",
-                "-vf",
-                "scale=512:512:force_original_aspect_ratio=decrease",
-                "-an",
-                out_path,
-            ]
-            kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
-            if not _check_ffmpeg(self._ffmpeg_path):
-                return False
-            if os.name == "nt":
-                kw["creationflags"] = subprocess.CREATE_NO_WINDOW
-            proc = subprocess.Popen(cmd, **kw)
+    def _media_failure(self, error):
+        # 在转换线程内登记残留进程，即使主线程已取消、不再读取 future。
+        if error.code == "process_not_drained":
             with self._lock:
-                self._processes.add(proc)
+                self._processes.add(error.process)
+                if folder := getattr(error, "workspace", None):
+                    self._process_dirs[error.process] = folder
+            raise TelegramError(error.code, "FFmpeg 尚未退出，不能完成任务")
+        return error.code
+
+    def _probe_webm(self, enabled):
+        # 仅有 WebM 候选时按本次授权检测一次。
+        if not enabled:
+            return "webm_disabled"
+        grant = self._context.settings.get("ffmpeg_path", "")
+        try:
+            self._ffmpeg_path = self._context.resolve_path(grant, "execute") if grant else ""
+        except (RpcError, ValueError, KeyError):
+            return "no_ffmpeg"
+        try:
+            media.check_ffmpeg(self._ffmpeg_path, check_cancelled=self._check_cancel)
+        except media.MediaError as error:
+            return self._media_failure(error)
+        return ""
+
+    def _prepare_file(self, path, webm_error):
+        # 输入与产物只在任务目录内，原格式直接复用已校验的文件。
+        self._check_cancel()
+        if path.suffix == ".webm" and webm_error:
+            return None, webm_error
+        settings = self._context.settings
+        try:
+            ext, data = media.convert_media(
+                path.read_bytes(),
+                workspace=path.parent,
+                ffmpeg_path=self._ffmpeg_path,
+                output_format=settings.get("output_format", "webp"),
+                quality=settings.get("quality", "standard"),
+                check_cancelled=self._check_cancel,
+            )
+            target = path.with_suffix(ext)
+            if target != path:
+                target.write_bytes(data)
+            return str(target), ""
+        except media.MediaError as error:
+            return None, self._media_failure(error)
+        except OSError:
+            return None, "media_io_error"
+
+    def _prepare_files(self, paths, convert_webm, failures):
+        # 以两个并行转换限制帧缓存峰值，按缓存输入顺序交给图库。
+        total = len(paths) + len(failures)
+        self._update_tg(
+            status="converting", message="正在处理贴纸...", progress=0,
+            done=len(failures), total=total, convert_failed=len(failures),
+        )
+        ready = [None] * len(paths)
+        try:
+            webm_error = ""
+            if any(path.suffix == ".webm" for path in paths):
+                webm_error = self._probe_webm(convert_webm)
+            executor = ThreadPoolExecutor(max_workers=2)
+            futures = {}
             try:
-                deadline = time.monotonic() + timeout
-                while True:
+                for index, path in enumerate(paths):
                     self._check_cancel()
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise subprocess.TimeoutExpired(cmd, timeout)
-                    try:
-                        proc.communicate(timeout=min(0.2, remaining))
-                        break
-                    except subprocess.TimeoutExpired:
-                        if time.monotonic() >= deadline:
-                            raise
+                    futures[executor.submit(self._prepare_file, path, webm_error)] = index
+                for done, future in enumerate(as_completed(futures), len(failures) + 1):
+                    self._check_cancel()
+                    ready[futures[future]], code = future.result()
+                    if code:
+                        failures.append(code)
+                    self._update_tg(
+                        progress=done * 100 // total, done=done,
+                        convert_failed=len(failures), message=f"正在处理贴纸: {done}/{total}",
+                    )
             finally:
-                # 仅在进程实际退出后移除；未退出交由回收路径处理
-                if proc.poll() is not None:
-                    with self._lock:
-                        self._processes.discard(proc)
-            return proc.returncode == 0
-        except TaskCancelled:
-            self._reap_proc(proc)
-            raise
-        except Exception as e:
-            self._reap_proc(proc)
-            self._log.warning(f"convert_webm_to_webp failed: {e}")
-            return False
+                executor.shutdown(wait=True, cancel_futures=True)
+        finally:
+            self._drain_processes()
+            for path in paths:
+                if path.suffix in (".tgs", ".webm"):
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        self._log.warning("tg import: 临时媒体待工作区回收")
+        self._check_cancel()
+        return [path for path in ready if path]
 
     def _tg_worker(self, import_callback, tdata_path, passcode, convert_webm):
-        """后台: 检测 tdata -> 解密缓存 -> (可选) webm转webp -> 导入回调"""
-        temp_dir = None
+        """解密本地缓存，处理可用媒体后分批入库。"""
         try:
             self._update_tg(
                 status="scanning", message="正在检测 Telegram Desktop 数据目录..."
@@ -622,6 +766,7 @@ class TelegramProvider:
             temp_dir = str(Path(self._context.workspace) / "telegram")
             os.makedirs(temp_dir, exist_ok=True)
             decrypted_paths = []
+            failures = []
             for i, fpath in enumerate(all_files):
                 self._check_cancel()
                 try:
@@ -634,12 +779,17 @@ class TelegramProvider:
                     else:
                         continue
                     ext = detect_extension(data)
-                    if ext not in (".webp", ".webm"):
+                    if not ext:
                         continue
-                    _validate_media(data, ext)
-                    out_path = os.path.join(temp_dir, f"tg_{i}{ext}")
-                    with open(out_path, "wb") as f:
-                        f.write(data)
+                    if len(data) > media.MAX_BYTES:
+                        failures.append("media_limit")
+                        continue
+                    out_path = Path(temp_dir) / f"tg_{i}{ext}"
+                    try:
+                        out_path.write_bytes(data)
+                    except OSError:
+                        failures.append("media_io_error")
+                        continue
                     decrypted_paths.append(out_path)
                 except (TaskCancelled, TelegramError):
                     raise
@@ -652,99 +802,17 @@ class TelegramProvider:
                         done=i + 1,
                         message=f"正在解密: {i + 1}/{total_files}",
                     )
-            if not decrypted_paths:
+            if not decrypted_paths and not failures:
                 self._update_tg(
                     status="done", message="未找到表情包文件", total=0, done=0
                 )
                 return
-            convert_failed = 0
-            if convert_webm and any(p.endswith(".webm") for p in decrypted_paths):
-                grant = self._context.settings.get("ffmpeg_path", "")
-                try:
-                    self._ffmpeg_path = (
-                        self._context.resolve_path(grant, "execute") if grant else ""
-                    )
-                except (RpcError, ValueError, KeyError):
-                    self._ffmpeg_path = ""
-                if not _check_ffmpeg(self._ffmpeg_path):
-                    self._log.error("tg import: 未配置可用 ffmpeg")
-                    self._update_tg(
-                        status="error",
-                        error_code="no_ffmpeg",
-                        error=(
-                            "检测到 WebM 表情，但未配置有效 ffmpeg。"
-                            "请显式选择工具文件，或关闭 WebM 转换后重试"
-                        ),
-                    )
-                    return
-                self._update_tg(
-                    status="converting",
-                    message="正在转换 WebM 到 WebP...",
-                    progress=0,
-                    done=0,
-                    total=len(decrypted_paths),
-                )
-                self._check_cancel()
-                converted = []
-                total = len(decrypted_paths)
-                # 并行转换: 受控并发, 避免内存峰值与资源争用
-                workers = min(os.cpu_count() or 1, 4)
-                executor = ThreadPoolExecutor(max_workers=workers)
-                futures = {}
-                done_count = 0
-                fail_count = 0
-                try:
-                    for fpath in decrypted_paths:
-                        self._check_cancel()
-                        if fpath.endswith(".webm"):
-                            webp_path = fpath.replace(".webm", ".webp")
-                            fut = executor.submit(
-                                self.convert_webm_to_webp, fpath, webp_path
-                            )
-                            futures[fut] = (fpath, webp_path)
-                        else:
-                            converted.append(fpath)
-                            with self._lock:
-                                done_count += 1
-                            pct = int(done_count / total * 100) if total else 100
-                            self._update_tg(
-                                progress=pct,
-                                done=done_count,
-                                convert_failed=fail_count,
-                                message=f"正在转换: {done_count}/{total}",
-                            )
-                    for fut in as_completed(futures):
-                        self._check_cancel()
-                        fpath, webp_path = futures[fut]
-                        try:
-                            ok = fut.result()
-                        except Exception as e:
-                            self._log.warning(f"convert failed {fpath}: {e}")
-                            ok = False
-                        with self._lock:
-                            done_count += 1
-                            if ok:
-                                try:
-                                    os.unlink(fpath)
-                                except OSError:
-                                    pass
-                                converted.append(webp_path)
-                            else:
-                                fail_count += 1
-                            pct = int(done_count / total * 100) if total else 100
-                            self._update_tg(
-                                progress=pct,
-                                done=done_count,
-                                convert_failed=fail_count,
-                                message=f"正在转换: {done_count}/{total}",
-                            )
-                finally:
-                    # 等已启动的转换 future 退出，避免与 temp_dir 清理/下次导入交错
-                    executor.shutdown(wait=True, cancel_futures=True)
-                self._check_cancel()
-                convert_failed = fail_count
-                decrypted_paths = converted
-                self._update_tg(status="converting", message="转换完成")
+            decrypted_paths = self._prepare_files(decrypted_paths, convert_webm, failures)
+            convert_failed = len(failures)
+            # 按固定顺序列出处理建议，避免线程完成顺序改变首要错误。
+            failed_codes = set(failures)
+            codes = [code for code in _MEDIA_ERRORS if code in failed_codes]
+            reasons = "、".join(_MEDIA_ERRORS[code] for code in codes)
             skipped_static = 0
             if decrypted_paths:
                 self._update_tg(
@@ -759,15 +827,12 @@ class TelegramProvider:
                 )
             if not decrypted_paths:
                 self._update_tg(
-                    status="done",
-                    message="未找到表情包文件"
-                    + (
-                        f"（{convert_failed} 个 WebM 转换失败已跳过）"
-                        if convert_failed
-                        else ""
-                    ),
-                    total=0,
-                    done=0,
+                    status="error",
+                    error_code=codes[0],
+                    error=reasons,
+                    message="没有可导入的贴纸",
+                    total=convert_failed,
+                    done=convert_failed,
                     convert_failed=convert_failed,
                     skipped_static=skipped_static,
                 )
@@ -781,28 +846,25 @@ class TelegramProvider:
             )
             self._check_cancel()
             total = len(decrypted_paths)
-            imported_ids = []
-            rejected = 0
+            counts = dict.fromkeys(("imported", "linked", "already_member", "rejected"), 0)
             batch = 20
             for i in range(0, total, batch):
                 self._check_cancel()
                 chunk = decrypted_paths[i : i + batch]
-                r = import_callback(chunk)
-                imported_ids.extend(r.get("ids", []))
-                rejected += r.get("rejected", 0)
+                for status in import_callback(chunk, i):
+                    counts[status] += 1
                 self._update_tg(
                     status="importing",
                     message=f"正在导入: {min(i + batch, total)}/{total}",
                     progress=int(min(i + batch, total) / total * 100),
                     done=min(i + batch, total),
-                    imported=len(imported_ids),
-                    rejected=rejected,
+                    **counts,
                 )
                 self._check_cancel()
-            imported = len(imported_ids)
-            msg = f"导入完成，共 {imported} 个表情"
+            msg = (f"导入完成，新增 {counts['imported']}，复用 {counts['linked']}，"
+                   f"组内已有 {counts['already_member']}，拒绝 {counts['rejected']}")
             if convert_failed:
-                msg += f"（{convert_failed} 个 WebM 转换失败已跳过）"
+                msg += f"（跳过 {convert_failed} 个文件，{reasons}）"
             if skipped_static:
                 msg += f"（跳过 {skipped_static} 个动态表情的静态版本）"
             self._update_tg(
@@ -810,8 +872,7 @@ class TelegramProvider:
                 message=msg,
                 progress=100,
                 done=total,
-                imported=imported,
-                rejected=rejected,
+                **counts,
                 convert_failed=convert_failed,
                 skipped_static=skipped_static,
             )
@@ -828,33 +889,44 @@ class TelegramProvider:
                 error_code="import_failed",
                 error="导入失败，请检查所选目录、缓存文件或重试",
             )
-        finally:
-            # Host cleanup runs only after all conversion futures have drained.
-            for proc in tuple(self._processes):
-                self._reap_proc(proc)
 
-    def _submit(self, paths):
-        # 图库只接收 workspace 相对路径和显示名。
+    def _submit(self, group, paths, offset):
+        # 同一任务跨批次复用宿主签发的父子组身份。
         root = Path(self._context.workspace).resolve()
         items = [
             {
                 "path": Path(path).resolve().relative_to(root).as_posix(),
                 "original_name": Path(path).stem,
+                "client_id": str(position + 1),
+                "position": position,
             }
-            for path in paths
+            for position, path in enumerate(paths, offset)
         ]
         result = self._context.call(
-            "library.import@1", "import_batch", {"items": items}
+            "library.import@1", "import_grouped_batch", {**group, "items": items}
         )
-        if (
-            type(result) is not dict
-            or type(result.get("imported_ids")) is not list
-            or any(type(item) is not int for item in result["imported_ids"])
-            or type(result.get("rejected")) is not int
-            or result["rejected"] < 0
-        ):
-            raise TelegramError("invalid_import_result", "图库返回了无效的导入结果")
-        return {"ids": result["imported_ids"], "rejected": result["rejected"]}
+        rows = result.get("results") if isinstance(result, dict) else None
+        invalid = TelegramError("invalid_import_result", "图库返回了无效的导入结果")
+        if not isinstance(rows, list) or len(rows) != len(items):
+            raise invalid
+        statuses = []
+        for row, item in zip(rows, items):
+            if not isinstance(row, dict) or row.get("client_id") != item["client_id"]:
+                raise invalid
+            status = row.get("status")
+            if status != "rejected" and (
+                status not in ("imported", "linked", "already_member")
+                or type(row.get("meme_id")) is not int or row["meme_id"] <= 0
+            ):
+                raise invalid
+            statuses.append(status)
+        if any(status != "rejected" for status in statuses):
+            for key in ("batch_token", "collection_token"):
+                if not isinstance(result.get(key), str) or not result[key]:
+                    raise invalid
+                group[key] = result[key]
+            group["collection_path"] = result["collection_path"]
+        return statuses
 
     def run_import(self, context, arguments):
         # 宿主拥有任务生命周期；本回调直到转换进程排空才返回。
@@ -862,13 +934,20 @@ class TelegramProvider:
         self._context = context
         try:
             self._reset_state()
+            if not context.supports("library.import@1/import_grouped_batch"):
+                self._update_tg(status="error", error_code="grouped_import_unsupported",
+                                error="请升级宿主以支持分组导入")
+                return self.get_tg_progress()
+            group = {"collection_path": [online.batch_name(), "本地缓存"]}
             tdata = context.resolve_path(context.settings.get("tdata_path", ""), "read")
             self._tg_worker(
-                self._submit,
+                lambda paths, offset: self._submit(group, paths, offset),
                 tdata,
                 arguments.get("passcode", ""),
                 context.settings.get("convert_webm", True),
             )
+            if self._processes:
+                raise TelegramError("process_not_drained", "FFmpeg 尚未退出，不能完成任务")
             context.check_cancelled()
             return self.get_tg_progress()
         except TaskCancelled:

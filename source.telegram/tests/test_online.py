@@ -327,6 +327,26 @@ class OnlineTests(unittest.TestCase):
         self.assertNotIn("private", json.dumps(result))
         self.assertFalse(list(self.root.iterdir()))
 
+    def test_rejected_batch_and_invalid_receipts_do_not_replace_identity(self):
+        # 全拒绝允许空身份，成功回执必须持有原令牌和有效图库 ID。
+        batch = {"name": "batch", "groups": {}}
+        items = [{"client_id": "1"}]
+        call = self.context.call
+        call.return_value = {"results": [{"client_id": "1", "status": "rejected"}]}
+        self.assertIsNotNone(online.submit_group(self.context, batch, "A", "a", items))
+        self.assertEqual(batch, {"name": "batch", "groups": {}})
+        batch.update(batch_token="parent", groups={"A": "child"})
+        for parent, child, mid in [("", "child", 1), ("other", "child", 1),
+                                   ("parent", "", 1), ("parent", "other", 1),
+                                   ("parent", "child", True), ("parent", "child", 0)]:
+            call.return_value = {
+                "collection_path": ["batch", "a"], "batch_token": parent,
+                "collection_token": child,
+                "results": [{"client_id": "1", "status": "linked", "meme_id": mid}],
+            }
+            self.assertIsNone(online.submit_group(self.context, batch, "A", "a", items))
+            self.assertEqual((batch["batch_token"], batch["groups"]["A"]), ("parent", "child"))
+
     def test_ambiguous_receipt_is_not_success(self):
         submit = Mock(
             return_value={

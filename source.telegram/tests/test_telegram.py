@@ -1,4 +1,5 @@
 import ast
+import gzip
 import hashlib
 import io
 import struct
@@ -44,6 +45,18 @@ class GrantSettings(dict):
         super().__setitem__(key, value)
 
 
+def grouped_reply(arguments):
+    # 模拟宿主按请求顺序逐项回执。
+    return {
+        "collection_path": arguments["collection_path"],
+        "batch_token": "parent", "collection_token": "child",
+        "results": [
+            {"client_id": item["client_id"], "status": "imported", "meme_id": item["position"] + 1}
+            for item in arguments["items"]
+        ],
+    }
+
+
 class FakeContext(PluginContext):
     # 模拟公共上下文，不导入任何宿主实现。
     def __init__(self, workspace, settings=None, cancelled=None):
@@ -58,6 +71,7 @@ class FakeContext(PluginContext):
             self.dispatch,
             report=self.events.append,
             cancelled=cancelled,
+            host={"features": ["library.import@1/import_grouped_batch"]},
             uses=("library.import@1", "dialog@1", "config@1", "resource@1"),
         )
 
@@ -79,13 +93,14 @@ class FakeContext(PluginContext):
             return dict(self.settings)
         if self.on_import:
             self.on_import(arguments["items"])
-        return {"imported_ids": [101], "rejected": 0}
+        return grouped_reply(arguments)
 
 
 class DummyProc:
     # Popen 生命周期桩，绝不创建真实进程。
     def __init__(self, ret=0, raised=None):
         self.ret = ret
+        self.stdout = None
         self.raised = raised
         self.returncode = None
         self.killed = False
@@ -99,7 +114,7 @@ class DummyProc:
         if self.raised:
             raise self.raised
         self.returncode = self.ret
-        return b"", b""
+        return b" V..... libvpx-vp9 VP9\n", b""
 
     def terminate(self):
         self.terminated = True
@@ -137,16 +152,12 @@ class FixtureChannel:
         if params["service"] != "library.import@1":
             raise AssertionError("unexpected service")
         items = params["arguments"]["items"]
-        start = len(self.items)
         self.items.extend(items)
         if self.on_import:
             self.on_import(items)
         if self.import_result is not None:
             return self.import_result
-        return {
-            "imported_ids": list(range(start + 1, len(self.items) + 1)),
-            "rejected": 0,
-        }
+        return grouped_reply(params["arguments"])
 
     def notify(self, method, params):
         self.notifications.append((method, params))
@@ -195,6 +206,7 @@ class TestTelegram(unittest.TestCase):
             uses or ("library.import@1", "config@1", "resource@1"),
             {"workspace": str(self.workspace), "settings": channel.settings},
             permissions={"library": ["write"]},
+            host={"features": ["library.import@1/import_grouped_batch"]},
         )
 
     def image_bytes(self):
@@ -215,7 +227,19 @@ class TestTelegram(unittest.TestCase):
         )
         self.assertEqual(
             apply_defaults(descriptor["settings"]["schema"], {}),
-            {"tdata_path": "", "convert_webm": True, "ffmpeg_path": ""},
+            {
+                "tdata_path": "",
+                "convert_webm": True,
+                "ffmpeg_path": "",
+                "output_format": "webp",
+                "quality": "standard",
+                "bot_token": "",
+                "proxy_url": "",
+                "api_id": "",
+                "api_hash": "",
+                "account_session": "",
+                "account_pending_auth": "",
+            },
         )
         action = next(a for a in descriptor["actions"] if a["id"] == "import")
         self.assertTrue(action["input_schema"]["properties"]["passcode"]["x-secret"])
@@ -226,6 +250,71 @@ class TestTelegram(unittest.TestCase):
         )
         for payload in descriptor["runtime"]["payloads"]:
             self.assertFalse((ROOT / payload["root"]).exists())
+
+    def test_preview_without_credentials_and_secret_patch_validation(self):
+        # 缺少凭据时应在建立网络连接前返回稳定错误。
+        registrar = self.registrar()
+        result = registrar.dispatch("preview-packs", self.context, {"text": "Example"})
+        self.assertEqual(result["error_code"], "invalid_token")
+        self.assertFalse(self.context.calls)
+        for field in ("bot_token", "proxy_url", "api_hash"):
+            with self.assertRaises(ValidationError):
+                registrar.dispatch("save-settings", self.context, {field: "plain"})
+
+    def test_account_sessions_are_private_to_authentication_actions(self):
+        # 面板不能通过通用保存动作替换会话，旧配置交换也不携带会话。
+        descriptor = load_descriptor(ROOT)
+        fields = descriptor["settings"]["schema"]["properties"]
+        targets = {
+            rule["target"]
+            for migration in descriptor["migrations"]
+            for rule in migration.get("rules", [])
+        }
+        registrar = self.registrar()
+        for field in ("account_session", "account_pending_auth"):
+            self.assertTrue(fields[field]["x-secret"])
+            self.assertNotIn(field, targets)
+            with self.assertRaises(ValidationError):
+                registrar.dispatch("save-settings", self.context, {
+                    field: {"operation": "set", "value": "fixture"}
+                })
+        self.assertFalse(self.context.calls)
+
+    def test_missing_grouped_import_feature_blocks_local_and_online_work(self):
+        # 旧版宿主须在访问磁盘或网络前提示升级。
+        registrar = self.registrar()
+        with patch.object(self.context, "supports", return_value=False):
+            for action, args in (("import", {}), ("import-packs", {"names": ["A"]})):
+                result = registrar.dispatch(action, self.context, args)
+                self.assertEqual(result["error_code"], "grouped_import_unsupported")
+        self.assertFalse(self.context.calls)
+
+    def test_retry_uses_original_identity_tags_and_keeps_unselected_failures(self):
+        # 仅重试一个包，保留原序号及同批次其他包的失败项。
+        batch = {
+            "name": "TG-2026-12-17-153246", "batch_token": "parent",
+            "groups": {"B": "child"}, "include_tags": True,
+        }
+        arguments = {
+            "names": ["B"], "retry": {"A": {"indices": [2]}, "B": {"indices": [3]}},
+            "batch": batch, "include_tags": False,
+        }
+
+        def run(context, names, *, include_tags, submit, retry, client=None):
+            self.assertTrue(include_tags)
+            submit("B", "同名-B", [{"client_id": "3"}])
+            return {"packs": [{"folder": "同名-B"}], "totals": {}, "retry": {}}
+
+        with patch.object(tg.online, "import_packs", side_effect=run), patch.object(
+            self.context, "call", return_value={"results": []}
+        ) as call:
+            result = self.registrar().dispatch("import-packs", self.context, arguments)
+        self.assertEqual(result["retry"], {"A": {"indices": [2], "allocated": ["同名-B"]}})
+        self.assertEqual(call.call_args.args[:2], ("library.import@1", "import_grouped_batch"))
+        payload = call.call_args.args[2]
+        self.assertEqual(payload["batch_token"], "parent")
+        self.assertEqual(payload["collection_token"], "child")
+        self.assertEqual(payload["items"][0]["position"], 2)
 
     def test_no_host_imports_or_path_tool_lookup(self):
         path = ROOT / "src/ohmymeme_plugin_telegram/__init__.py"
@@ -349,13 +438,13 @@ class TestTelegram(unittest.TestCase):
         self.assertNotIn("execute", [args.get("mode") for _, _, args in self.context.calls])
         self.assertEqual(result["imported"], 1)
         self.assertEqual(
-            paths, [{"path": "telegram/tg_0.webp", "original_name": "tg_0"}]
+            paths, [{"path": "telegram/tg_0.webp", "original_name": "tg_0", "client_id": "1", "position": 0}]
         )
         self.assertEqual(
             (self.workspace / paths[0]["path"]).read_bytes(), data.getvalue()
         )
         self.assertEqual(
-            self.context.calls[-1][0:2], ("library.import@1", "import_batch")
+            self.context.calls[-1][0:2], ("library.import@1", "import_grouped_batch")
         )
 
     def test_missing_ffmpeg_is_explicit_and_does_not_spawn(self):
@@ -370,6 +459,115 @@ class TestTelegram(unittest.TestCase):
             result = self.provider.run_import(self.context, {})
         self.assertEqual(result["error_code"], "no_ffmpeg")
         popen.assert_not_called()
+
+    def tgs_bytes(self):
+        # 最小合成贴纸，测试不加载原生渲染库。
+        return gzip.compress(
+            b'{"v":"5.5","w":4,"h":4,"fr":20,"ip":0,"op":2,"layers":[{"ty":4}]}'
+        )
+
+    def test_missing_tools_keep_original_images_in_order(self):
+        from PIL import Image
+
+        source = self.fixture_tdata(webm=True)
+        originals = [self.image_bytes()]
+        for fmt in ("PNG", "GIF", "JPEG"):
+            with io.BytesIO() as buf:
+                Image.new("RGB", (3, 3), "green").save(buf, fmt)
+                originals.append(buf.getvalue())
+        inputs = [self.tgs_bytes(), b"\x1a\x45\xdf\xa3bad", b"GIF89abroken", *originals]
+        for i in range(1, len(inputs)):
+            (source / f"user_data/cache/fake-{i}").write_bytes(b"TDF$fixture")
+        channel = FixtureChannel(self.context.settings)
+        with (
+            patch.object(tg, "read_local_key", return_value=bytes(256)),
+            patch.object(tg, "decrypt_tdf_file", side_effect=inputs),
+            patch.object(tg.media, "find_spec", return_value=None),
+            patch.object(tg.subprocess, "Popen") as spawn,
+        ):
+            result = self.registrar().dispatch("import", self.worker_context(channel), {})
+        spawn.assert_not_called()
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(result["convert_failed"], 3)
+        self.assertEqual(result["imported"], 4)
+        self.assertIn("FFmpeg", result["message"])
+        self.assertIn("rlottie", result["message"])
+        self.assertEqual(
+            [(self.workspace / item["path"]).read_bytes() for item in channel.items],
+            originals,
+        )
+
+    def test_only_tgs_without_renderer_is_explicit(self):
+        self.fixture_tdata()
+        with (
+            patch.object(tg, "read_local_key", return_value=bytes(256)),
+            patch.object(tg, "decrypt_tdf_file", return_value=self.tgs_bytes()),
+            patch.object(tg.media, "find_spec", return_value=None),
+        ):
+            result = self.registrar().dispatch("import", self.context, {})
+        self.assertEqual(result["error_code"], "no_rlottie")
+        self.assertEqual(result["convert_failed"], 1)
+
+    def test_tgs_gif_quality_independent_of_webm_switch(self):
+        from PIL import Image
+
+        source = self.fixture_tdata(webm=False)
+        (source / "user_data/cache/other").write_bytes(b"TDF$fixture")
+        self.context.settings.update(output_format="gif", quality="small")
+        channel = FixtureChannel(self.context.settings)
+        with (
+            patch.object(tg, "read_local_key", return_value=bytes(256)),
+            patch.object(tg, "decrypt_tdf_file", side_effect=[self.tgs_bytes(), b"\x1a\x45\xdf\xa3"]),
+            patch.object(tg.media, "_animation") as factory,
+            patch.object(tg.media, "_encode", wraps=tg.media._encode) as encode,
+            patch.object(tg.subprocess, "Popen") as spawn,
+        ):
+            animation = factory.return_value.__enter__.return_value
+            animation.lottie_animation_get_totalframe.return_value = 2
+            animation.render_pillow_frame.side_effect = [
+                Image.new("RGBA", (4, 4), color) for color in ("red", "blue")
+            ]
+            result = self.registrar().dispatch("import", self.worker_context(channel), {})
+        spawn.assert_not_called()
+        self.assertEqual(encode.call_args.args[2:4], ("gif", 70))
+        self.assertEqual(result["convert_failed"], 1)
+        self.assertEqual(result["imported"], 1)
+        with Image.open(self.workspace / channel.items[0]["path"]) as image:
+            self.assertEqual((image.format, image.n_frames), ("GIF", 2))
+
+    def test_cancel_retains_undrained_decoder_workspace_until_reaped(self):
+        self.fixture_tdata(webm=True)
+        tool = self.root / "explicit-ffmpeg"
+        tool.touch()
+        self.context.settings["ffmpeg_path"] = str(tool)
+        event = Event()
+        self.context._cancelled = event.is_set
+        proc = Mock()
+        proc.poll.return_value = None
+        proc.wait.side_effect = subprocess.TimeoutExpired("fixture", 5)
+
+        def spawn(cmd, **kwargs):
+            if "-decoders" in cmd:
+                return DummyProc()
+            event.set()
+            return proc
+
+        with (
+            patch.object(tg, "read_local_key", return_value=bytes(256)),
+            patch.object(tg, "decrypt_tdf_file", return_value=b"\x1a\x45\xdf\xa3fake"),
+            patch.object(tg.subprocess, "Popen", side_effect=spawn),
+            self.assertRaises(tg.TelegramError) as raised,
+        ):
+            self.provider.run_import(self.context, {})
+        self.assertEqual(raised.exception.code, "process_not_drained")
+        self.assertIn(proc, self.provider._processes)
+        folder = self.provider._process_dirs[proc]
+        self.assertTrue((folder / "in.webm").is_file())
+        self.assertFalse(any(p["status"] in ("done", "cancelled") for p in self.context.events))
+        proc.poll.return_value = -9
+        self.provider._reset_state()
+        self.assertFalse(folder.exists())
+        self.assertFalse(self.provider._processes)
 
     def test_linked_key_marker_is_not_used(self):
         self.fixture_tdata()
@@ -403,43 +601,62 @@ class TestTelegram(unittest.TestCase):
         self.assertEqual(self.provider.get_tg_progress()["status"], "cancelled")
         self.assertFalse(any(call[0] == "library.import@1" for call in self.context.calls))
 
+    def pam_frames(self):
+        # 模拟两帧带透明背景的 FFmpeg 输出。
+        header = b"P7\nWIDTH 2\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n"
+        red = b"\xff\0\0\xff"
+        return header + red + bytes(4) + header + bytes(4) + red
+
     def test_convert_uses_explicit_tool_and_alpha_quality_options(self):
+        self.fixture_tdata(webm=True)
         tool = self.root / "ffmpeg"
         tool.write_bytes(b"fixture")
-        self.provider._ffmpeg_path = str(tool)
-        proc = DummyProc()
-        with patch.object(tg.subprocess, "Popen", return_value=proc) as popen:
-            self.assertTrue(
-                self.provider.convert_webm_to_webp("fixture.webm", "fixture.webp")
-            )
+        self.context.settings["ffmpeg_path"] = str(tool)
+
+        def spawn(cmd, **kwargs):
+            if "-decoders" not in cmd:
+                Path(cmd[-1]).write_bytes(self.pam_frames())
+            return DummyProc()
+
+        with (
+            patch.object(tg, "read_local_key", return_value=bytes(256)),
+            patch.object(tg, "decrypt_tdf_file", return_value=b"\x1a\x45\xdf\xa3fake"),
+            patch.object(tg.subprocess, "Popen", side_effect=spawn) as popen,
+            patch.object(tg.media, "_encode", wraps=tg.media._encode) as encode,
+        ):
+            result = self.registrar().dispatch("import", self.context, {})
+        self.assertEqual(result["imported"], 1)
         cmd = popen.call_args.args[0]
         self.assertEqual(cmd[0], str(tool))
         self.assertEqual(cmd[cmd.index("-c:v") + 1], "libvpx-vp9")
-        self.assertEqual(cmd[cmd.index("-quality") + 1], "80")
-        self.assertEqual(cmd[cmd.index("-lossless") + 1], "0")
+        self.assertIn("format=rgba", cmd[cmd.index("-vf") + 1])
+        self.assertEqual(encode.call_args.args[2:4], ("webp", 85))
         self.assertLess(cmd.index("-c:v"), cmd.index("-i"))
         self.assertFalse(self.provider._processes)
 
     def test_timeout_and_cancel_reap_process(self):
         tool = self.root / "ffmpeg"
         tool.write_bytes(b"fixture")
-        self.provider._ffmpeg_path = str(tool)
         proc = DummyProc(raised=subprocess.TimeoutExpired("ffmpeg", 1))
-        with patch.object(tg.subprocess, "Popen", return_value=proc):
-            self.assertFalse(self.provider.convert_webm_to_webp("in", "out", timeout=0))
+        with (
+            patch.object(tg.subprocess, "Popen", return_value=proc),
+            patch.object(tg.time, "monotonic", side_effect=[0, 0, 0, 2]),
+            self.assertRaisesRegex(tg.media.MediaError, "media_timeout"),
+        ):
+            tg.media.check_ffmpeg(tool, timeout=1)
         self.assertTrue(proc.killed and proc.waited)
         proc = DummyProc()
-        self.provider._context = FakeContext(self.workspace, cancelled=lambda: True)
         with patch.object(tg.subprocess, "Popen", return_value=proc):
             with self.assertRaises(TaskCancelled):
-                self.provider.convert_webm_to_webp("in", "out")
+                tg.media.check_ffmpeg(tool, check_cancelled=Mock(side_effect=[None, TaskCancelled()]))
         self.assertTrue(proc.killed and proc.waited)
         self.assertFalse(self.provider._processes)
 
     def test_detect_extension_and_content_limits(self):
         for data, ext in [
             (b"\xff\xd8\xffx", ".jpg"),
-            (b"\x89PNG", ".png"),
+            (b"\x89PNG\r\n\x1a\n", ".png"),
+            (b"\x1f\x8b\x08", ".tgs"),
             (b"GIF89a", ".gif"),
             (b"RIFFxxxxWEBP", ".webp"),
             (b"\x1a\x45\xdf\xa3", ".webm"),
@@ -448,10 +665,10 @@ class TestTelegram(unittest.TestCase):
             (b"ZZZZQQQQ", ""),
         ]:
             self.assertEqual(tg.detect_extension(data), ext)
-        with self.assertRaises(ValueError):
-            tg._validate_media(b"x" * (20 * 1024 * 1024 + 1), ".webm")
-        with self.assertRaises(Exception):
-            tg._validate_media(b"RIFFxxxxWEBPbroken", ".webp")
+        with self.assertRaisesRegex(tg.media.MediaError, "media_limit"):
+            tg.media.convert_media(b"x" * (20 * 1024 * 1024 + 1), workspace=self.workspace)
+        with self.assertRaisesRegex(tg.media.MediaError, "invalid_image"):
+            tg.media.convert_media(b"RIFFxxxxWEBPbroken", workspace=self.workspace)
 
     def test_key_derivation_and_tdf_integrity(self):
         salt = b"salt"
@@ -561,7 +778,10 @@ class TestTelegram(unittest.TestCase):
         self.assertEqual(method, "callback.call")
         self.assertEqual(params["task_id"], "frame-task")
         self.assertEqual(params["service"], "library.import@1")
-        self.assertEqual(params["method"], "import_batch")
+        self.assertEqual(params["method"], "import_grouped_batch")
+        parent, child = params["arguments"]["collection_path"]
+        self.assertRegex(parent, r"^TG-\d{4}-\d{2}-\d{2}-\d{6}$")
+        self.assertEqual(child, "本地缓存")
         self.assertEqual((self.workspace / channel.items[0]["path"]).read_bytes(), data)
 
     def test_missing_crypto_dependencies_follow_production_import_path(self):
@@ -599,22 +819,22 @@ class TestTelegram(unittest.TestCase):
         channel = FixtureChannel(self.context.settings)
         context = self.worker_context(channel)
         processes = []
-        data = self.image_bytes()
-
         def spawn(command, **kwargs):
             # 真正走转换函数与线程池，只有进程边界被替换。
             self.assertEqual(command[0], str(tool))
+            if "-decoders" in command:
+                return DummyProc()
             path = Path(command[-1])
-            failed = path.stem == "tg_0"
+            failed = Path(command[command.index("-i") + 1]).read_bytes().endswith(b"bad")
             if not failed:
-                path.write_bytes(data)
+                path.write_bytes(self.pam_frames())
             proc = DummyProc(ret=1 if failed else 0)
             processes.append(proc)
             return proc
 
         with (
             patch.object(tg, "read_local_key", return_value=bytes(256)),
-            patch.object(tg, "decrypt_tdf_file", return_value=b"\x1a\x45\xdf\xa3fake"),
+            patch.object(tg, "decrypt_tdf_file", side_effect=[b"\x1a\x45\xdf\xa3bad"] + [b"\x1a\x45\xdf\xa3fake"] * 4),
             patch.object(tg.subprocess, "Popen", side_effect=spawn),
         ):
             result = self.registrar().dispatch("import", context, {})
@@ -646,6 +866,8 @@ class TestTelegram(unittest.TestCase):
 
         def spawn(*args, **kwargs):
             # 模拟工具启动后取消；取消进度必须晚于 kill/wait。
+            if "-decoders" in args[0]:
+                return DummyProc()
             event.set()
             return proc
 

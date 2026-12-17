@@ -20,7 +20,15 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "tdata_path": {"type": "string", "default": "", "title": "tdata 目录", "x-path-grant": {"kind": "directory", "mode": "read"}},
-        "convert_webm": {"type": "boolean", "default": true, "title": "WebM 转 WebP"},
+        "convert_webm": {"type": "boolean", "default": true, "title": "转换本地 WebM"},
+        "output_format": {"type": "string", "enum": ["webp", "gif"], "default": "webp", "title": "动图格式"},
+        "quality": {"type": "string", "enum": ["small", "standard", "high"], "default": "standard", "title": "转换质量"},
+        "bot_token": {"type": "string", "default": "", "x-secret": true, "title": "Bot Token"},
+        "proxy_url": {"type": "string", "default": "", "x-secret": true, "title": "代理地址（含凭据）"},
+        "api_id": {"type": "string", "default": "", "title": "Telegram API ID"},
+        "api_hash": {"type": "string", "default": "", "x-secret": true, "title": "Telegram API Hash"},
+        "account_session": {"type": "string", "default": "", "x-secret": true, "title": "Telegram 账号会话"},
+        "account_pending_auth": {"type": "string", "default": "", "x-secret": true, "title": "登录验证状态"},
         "ffmpeg_path": {"type": "string", "default": "", "title": "显式选择的 ffmpeg 文件", "x-path-grant": {"kind": "file", "mode": "execute"}}
       }
     }
@@ -43,16 +51,123 @@
     },
     {
       "id": "save-settings", "execution": "request", "uses": ["config@1"],
-      "input_schema": {"type": "object", "additionalProperties": false, "properties": {"tdata_path": {"type": "string"}, "convert_webm": {"type": "boolean"}, "ffmpeg_path": {"type": "string"}}},
+      "input_schema": {"type": "object", "additionalProperties": false, "properties": {
+        "tdata_path": {"type": "string"}, "convert_webm": {"type": "boolean"}, "ffmpeg_path": {"type": "string"},
+        "output_format": {"type": "string", "enum": ["webp", "gif"]},
+        "quality": {"type": "string", "enum": ["small", "standard", "high"]},
+        "bot_token": {"type": "object", "additionalProperties": false, "required": ["operation"], "properties": {
+          "operation": {"type": "string", "enum": ["keep", "set", "clear"]}, "value": {"type": "string", "x-secret": true}
+        }},
+        "proxy_url": {"type": "object", "additionalProperties": false, "required": ["operation"], "properties": {
+          "operation": {"type": "string", "enum": ["keep", "set", "clear"]}, "value": {"type": "string", "x-secret": true}
+        }},
+        "api_id": {"type": "string"},
+        "api_hash": {"type": "object", "additionalProperties": false, "required": ["operation"], "properties": {
+          "operation": {"type": "string", "enum": ["keep", "set", "clear"]}, "value": {"type": "string", "x-secret": true}
+        }}
+      }},
       "result_schema": {"type": "object"}
     },
     {
-      "id": "import", "execution": "task", "uses": ["library.import@1", "resource@1"],
-      "task": {"cancellable": true, "concurrency": "single", "resources": ["library.write"]},
+      "id": "preview-packs", "execution": "task", "uses": [],
+      "task": {"cancellable": true, "concurrency": "single", "resources": []},
+      "input_schema": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 16384}}},
+      "result_schema": {"type": "object", "additionalProperties": false, "required": ["packs", "invalid_lines", "errors", "error_code"], "properties": {
+        "packs": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "title", "count", "animated", "video"], "properties": {
+          "name": {"type": "string"}, "title": {"type": "string"}, "count": {"type": "integer"}, "animated": {"type": "integer"}, "video": {"type": "integer"}
+        }}},
+        "invalid_lines": {"type": "array", "items": {"type": "integer"}},
+        "errors": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}},
+        "error_code": {"type": "string"}
+      }}
+    },
+    {
+      "id": "import-packs", "execution": "task", "background": true, "uses": ["library.import@1", "resource@1"],
+      "task": {"cancellable": true, "concurrency": "single", "resources": ["library.transaction"]},
+      "input_schema": {"type": "object", "additionalProperties": false, "required": ["names"], "properties": {
+        "names": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "include_tags": {"type": "boolean"}, "retry": {"type": "object"}, "batch": {"type": "object"}
+      }},
+      "result_schema": {"type": "object", "additionalProperties": false, "required": ["packs", "totals", "retry", "batch", "error_code"], "properties": {
+        "packs": {"type": "array", "items": {"type": "object"}}, "totals": {"type": "object"},
+        "retry": {"type": "object"}, "batch": {"type": "object"}, "error_code": {"type": "string"}
+      }}
+    },
+    {
+      "id": "account-status", "execution": "request", "uses": [],
+      "input_schema": {"type": "object", "additionalProperties": false, "properties": {}},
+      "result_schema": {"type": "object", "additionalProperties": false, "required": ["configured", "authorized", "pending_stage", "error_code"], "properties": {
+        "configured": {"type": "boolean"}, "authorized": {"type": "boolean"},
+        "pending_stage": {"type": "string", "enum": ["", "code", "password"]},
+        "error_code": {"type": "string"}
+      }}
+    },
+    {
+      "id": "account-send-code", "execution": "task", "uses": ["config@1"],
+      "task": {"cancellable": true, "concurrency": "single", "resources": []},
+      "input_schema": {"type": "object", "additionalProperties": false, "required": ["phone"], "properties": {
+        "phone": {"type": "string", "minLength": 1, "maxLength": 64, "x-secret": true}
+      }},
+      "result_schema": {"type": "object", "additionalProperties": false, "required": ["status", "error_code", "retry_after"], "properties": {
+        "status": {"type": "string", "enum": ["code_sent", "error"]},
+        "error_code": {"type": "string"}, "retry_after": {"type": "integer", "minimum": 0}
+      }}
+    },
+    {
+      "id": "account-sign-in", "execution": "task", "uses": ["config@1"],
+      "task": {"cancellable": true, "concurrency": "single", "resources": []},
+      "input_schema": {"type": "object", "additionalProperties": false, "properties": {
+        "code": {"type": "string", "maxLength": 32, "x-secret": true},
+        "password": {"type": "string", "maxLength": 256, "x-secret": true}
+      }},
+      "result_schema": {"type": "object", "additionalProperties": false, "required": ["status", "error_code", "retry_after"], "properties": {
+        "status": {"type": "string", "enum": ["authorized", "code_required", "password_required", "error"]},
+        "error_code": {"type": "string"}, "retry_after": {"type": "integer", "minimum": 0}
+      }}
+    },
+    {
+      "id": "account-logout", "execution": "task", "uses": ["config@1"],
+      "task": {"cancellable": true, "concurrency": "single", "resources": []},
+      "input_schema": {"type": "object", "additionalProperties": false, "properties": {}},
+      "result_schema": {"type": "object", "additionalProperties": false, "required": ["logged_out", "remote_revoked", "error_code"], "properties": {
+        "logged_out": {"type": "boolean"}, "remote_revoked": {"type": "boolean"},
+        "error_code": {"type": "string"}
+      }}
+    },
+    {
+      "id": "account-list-packs", "execution": "task", "uses": ["config@1"],
+      "task": {"cancellable": true, "concurrency": "single", "resources": []},
+      "input_schema": {"type": "object", "additionalProperties": false, "properties": {
+        "scope": {"type": "string", "enum": ["installed", "archived", "all", "search"]},
+        "query": {"type": "string", "maxLength": 128}
+      }},
+      "result_schema": {"type": "object", "additionalProperties": false, "required": ["packs", "error_code", "retry_after"], "properties": {
+        "packs": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "title", "count", "archived"], "properties": {
+          "name": {"type": "string"}, "title": {"type": "string"},
+          "count": {"type": "integer", "minimum": 0}, "archived": {"type": "boolean"}
+        }}},
+        "error_code": {"type": "string"}, "retry_after": {"type": "integer", "minimum": 0}
+      }}
+    },
+    {
+      "id": "account-import-packs", "execution": "task", "background": true, "uses": ["library.import@1", "resource@1", "config@1"],
+      "task": {"cancellable": true, "concurrency": "single", "resources": ["library.transaction"]},
+      "input_schema": {"type": "object", "additionalProperties": false, "required": ["names"], "properties": {
+        "names": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "include_tags": {"type": "boolean"}, "retry": {"type": "object"}, "batch": {"type": "object"}
+      }},
+      "result_schema": {"type": "object", "additionalProperties": false, "required": ["packs", "totals", "retry", "batch", "error_code"], "properties": {
+        "packs": {"type": "array", "items": {"type": "object"}}, "totals": {"type": "object"},
+        "retry": {"type": "object"}, "batch": {"type": "object"}, "error_code": {"type": "string"}
+      }}
+    },
+    {
+      "id": "import", "execution": "task", "background": true, "uses": ["library.import@1", "resource@1"],
+      "task": {"cancellable": true, "concurrency": "single", "resources": ["library.transaction"]},
       "input_schema": {"type": "object", "additionalProperties": false, "properties": {"passcode": {"type": "string", "x-secret": true}}},
       "result_schema": "schemas/import-result.json"
     }
   ],
-  "contributes": [{"id": "telegram-import", "point": "import.dialog", "label": "Telegram Desktop", "view": {"kind": "iframe", "entry": "src/ohmymeme_plugin_telegram/ui/index.html", "assets_root": "src/ohmymeme_plugin_telegram/ui"}, "actions": ["inspect", "pick-path", "pick-tool", "save-settings", "import"]}],
+  "contributes": [{"id": "telegram-import", "point": "import.dialog", "label": "Telegram Desktop", "view": {"kind": "iframe", "entry": "src/ohmymeme_plugin_telegram/ui/index.html", "assets_root": "src/ohmymeme_plugin_telegram/ui"}, "actions": ["inspect", "pick-path", "pick-tool", "save-settings", "preview-packs", "import-packs", "account-status", "account-send-code", "account-sign-in", "account-logout", "account-list-packs", "account-import-packs", "import"]}],
   "migrations": [{"id": "telegram-settings-v1", "from": "legacy-flat-config-v1", "rules": [{"source": "tg_tdata_path", "target": "tdata_path", "secret": false}]}]
 }
