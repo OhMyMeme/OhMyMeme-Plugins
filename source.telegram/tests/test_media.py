@@ -216,6 +216,21 @@ class MediaTests(unittest.TestCase):
             self.proc.wait.assert_called_once()
             self.assertEqual(list(self.root.iterdir()), [self.path])
 
+    def test_locked_webm_cleanup_preserves_cancellation(self):
+        # 模拟 Windows 临时目录仍被占用，取消异常必须原样返回。
+        self.proc.poll.return_value = None
+        self.proc.communicate.side_effect = subprocess.TimeoutExpired("ffmpeg", 0.1)
+        cancel = Mock(side_effect=[None, None, None, TaskCancelled()])
+
+        def locked(folder, *, ignore_errors=False):
+            if not ignore_errors:
+                raise PermissionError(folder)
+
+        with patch.object(media.shutil, "rmtree", side_effect=locked) as cleanup:
+            with self.assertRaises(TaskCancelled):
+                self.convert(WEBM, ffmpeg_path=self.path, check_cancelled=cancel)
+            cleanup.assert_called_once()
+
     def test_undrained_keeps_handle_and_files(self):
         self.proc.poll.return_value = None
         self.proc.wait.side_effect = subprocess.TimeoutExpired("ffmpeg", 5)

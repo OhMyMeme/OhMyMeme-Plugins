@@ -316,6 +316,40 @@ class TestTelegram(unittest.TestCase):
         self.assertEqual(payload["collection_token"], "child")
         self.assertEqual(payload["items"][0]["position"], 2)
 
+    def test_online_undrained_does_not_wait_again_or_report_previous_counts(self):
+        # 解码器已等待超时，在线动作保留句柄，后续准入再核对退出状态。
+        self.provider._update_tg(imported=42, message="previous")
+        error = tg.media.MediaError("process_not_drained")
+        proc = error.process = Mock()
+        proc.poll.return_value = None
+        proc.wait.side_effect = subprocess.TimeoutExpired("fixture", 5)
+        with patch.object(tg.online, "import_packs", side_effect=error) as run:
+            with self.assertRaises(tg.TelegramError):
+                self.provider.import_packs(self.context, {"names": ["A"]})
+            proc.wait.assert_not_called()
+            proc.kill.assert_not_called()
+            self.assertIn(proc, self.provider._processes)
+            self.assertEqual(self.context.events[-1]["error_code"], "process_not_drained")
+            with self.assertRaises(tg.TelegramError):
+                self.provider.import_packs(self.context, {"names": ["B"]})
+            run.assert_called_once()
+        self.assertFalse(any(p.get("imported") or p.get("message") == "previous"
+                             for p in self.context.events))
+        proc.poll.return_value = -9
+        self.provider._reset_state()
+        self.assertFalse(self.provider._processes)
+
+    def test_invalid_retry_shape_fails_before_online_action(self):
+        # 非对象和缺少父令牌的续批不得触发新建分组。
+        with patch.object(tg.online, "import_packs") as run:
+            for batch in (["bad"], {"name": "batch", "groups": {"A": "child"},
+                                     "include_tags": False}):
+                result = self.provider.import_packs(self.context, {
+                    "names": ["A"], "batch": batch, "retry": {"A": {}}
+                })
+                self.assertEqual(result["error_code"], "invalid_retry")
+            run.assert_not_called()
+
     def test_no_host_imports_or_path_tool_lookup(self):
         path = ROOT / "src/ohmymeme_plugin_telegram/__init__.py"
         tree = ast.parse(path.read_text("utf-8"))

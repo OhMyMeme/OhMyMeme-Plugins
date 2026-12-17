@@ -406,7 +406,8 @@ class TelegramProvider:
                 "groups": {},
             }
         elif (
-            not retry or not batch or not isinstance(batch.get("groups"), dict)
+            not isinstance(retry, dict) or not retry or not isinstance(batch, dict)
+            or not isinstance(batch.get("groups"), dict)
             or not isinstance(batch.get("name"), str)
             or not batch["name"].strip()
             or (batch["groups"] and not batch.get("batch_token"))
@@ -443,17 +444,15 @@ class TelegramProvider:
                     result["retry"][name] = {**entry, "allocated": list(reserved)}
             return {**result, "batch": batch, "error_code": ""}
         except media.MediaError as exc:
-            self._media_failure(exc)
+            # 解码器已执行 kill 和有界等待。保留句柄，下一次准入前再尝试回收。
+            self._media_failure(exc, online_context=context)
             raise
         except online.BotError as exc:
             if use_account:
                 account.clear_session_if_revoked(context, exc)
             return {"packs": [], "totals": {}, "batch": batch, "retry": retry or {}, "error_code": exc.code}
         finally:
-            try:
-                self._drain_processes()
-            finally:
-                self._context = None
+            self._context = None
 
     def inspect(self, context, arguments):
         # 校验当前授权；无效时仅返回常见目录的文本提示。
@@ -542,7 +541,6 @@ class TelegramProvider:
 
     def _reset_state(self):
         self._t0 = None
-        self._drain_processes()
         self._update_tg(
             status="idle",
             progress=0,
@@ -559,6 +557,7 @@ class TelegramProvider:
             skipped_static=0,
             elapsed_s=0,
         )
+        self._drain_processes()
 
     def _drain_processes(self):
         # 一个进程未退出时仍要尝试回收其他进程。
@@ -609,13 +608,15 @@ class TelegramProvider:
             )
             raise TelegramError("process_not_drained", "ffmpeg 尚未退出，不能完成任务")
 
-    def _media_failure(self, error):
+    def _media_failure(self, error, online_context=None):
         # 在转换线程内登记残留进程，即使主线程已取消、不再读取 future。
         if error.code == "process_not_drained":
             with self._lock:
                 self._processes.add(error.process)
                 if folder := getattr(error, "workspace", None):
                     self._process_dirs[error.process] = folder
+            if online_context is not None:
+                online_context.report({"status": "error", "error_code": error.code})
             raise TelegramError(error.code, "FFmpeg 尚未退出，不能完成任务")
         return error.code
 
