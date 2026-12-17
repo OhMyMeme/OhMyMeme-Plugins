@@ -5,29 +5,83 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; img-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none'">
-  <title>Telegram 缓存导入</title>
+  <title>导入 Telegram 贴纸</title>
   <link rel="stylesheet" href="style.css">
   <script src="theme.js" defer></script>
   <script src="index.js" defer></script>
 </head>
 <body>
-<fieldset id="config" disabled><div class="field"><label for="tdata">Telegram Desktop 的 tdata 目录</label>
+<fieldset id="config" disabled><div class="field"><label for="source">导入来源</label>
+<select id="source"><option value="links">贴纸包链接</option><option value="account">Telegram 账号</option><option value="local">Telegram Desktop 本地缓存</option></select></div>
+<div class="stack"><details id="connection" hidden><summary>Bot Token</summary><div class="columns"><div><label>Bot Token<select data-secret-op="bot_token" aria-describedby="secret-state-bot_token"><option value="keep">保持不变</option><option value="set">设置新值</option><option value="clear">清除</option></select></label>
+<small id="secret-state-bot_token"></small></div>
+<label>新 Bot Token<input data-setting="bot_token" data-type="secret" type="password" autocomplete="new-password" disabled></label></div>
+<p class="note">首次预览前请设置 Bot Token。预览或导入时会保存设置。</p></details>
+<div class="field"><label for="text">贴纸包链接或短名，每行一个</label>
+<input id="text" type="text" placeholder="https://t.me/addstickers/…" autocomplete="off" spellcheck="false"></div>
+<div class="row"><button id="preview" type="button" class="primary">预览贴纸包</button>
+<button id="save" type="button">保存设置</button></div>
+<p id="issues" role="alert"></p></div>
+<div class="stack"><details id="account-connection" hidden><summary>Telegram API 凭据</summary><div class="field"><label for="api-id">API ID</label>
+<input id="api-id" type="text" placeholder="填写 Telegram API ID" autocomplete="off" spellcheck="false"></div>
+<div class="columns"><div><label>API Hash<select data-secret-op="api_hash" aria-describedby="secret-state-api_hash"><option value="keep">保持不变</option><option value="set">设置新值</option><option value="clear">清除</option></select></label>
+<small id="secret-state-api_hash"></small></div>
+<label>新 API Hash<input data-setting="api_hash" data-type="secret" type="password" autocomplete="new-password" disabled></label></div>
+<p class="note">API ID 与 API Hash 可在 my.telegram.org 获取，仅用于账号登录，不依赖 Bot Token。保存或登录时会保存设置。</p></details>
+<div class="row"><p role="status" id="account-state"></p>
+<button id="account-retry" type="button" hidden>重试读取状态</button>
+<button id="account-save" type="button">保存设置</button>
+<button id="account-logout" type="button" hidden>退出账号</button></div>
+<section aria-labelledby="account-login-title"><h2 id="account-login-title">登录 Telegram 账号</h2><div class="field"><label for="phone">手机号（含国家区号，仅本次使用）</label>
+<div class="row"><input id="phone" type="text" placeholder="含国际区号，如 +国家码 手机号" autocomplete="off" maxlength="64" spellcheck="false" aria-describedby="account-auth-note">
+<button id="send-code" type="button" class="primary">发送验证码</button></div></div>
+<div class="field" id="auth-code-field" hidden><label for="auth-code">登录验证码（仅本次使用）</label>
+<div class="row"><input id="auth-code" type="text" placeholder="输入 Telegram 收到的验证码" autocomplete="off" maxlength="32" spellcheck="false" aria-describedby="account-auth-note">
+<button id="submit-code" type="button" class="primary">提交验证码</button></div></div>
+<div class="field" id="auth-password-field" hidden><label for="auth-password">两步验证密码（仅本次使用）</label>
+<div class="row"><input id="auth-password" type="password" placeholder="输入 Telegram 两步验证密码" autocomplete="off" maxlength="256" aria-describedby="account-auth-note">
+<button id="submit-password" type="button" class="primary">提交密码</button></div></div>
+<p class="note" id="account-auth-note">手机号、验证码和两步验证密码仅用于本次验证，提交或失败后立即清空，不会保存到配置或日志。</p></section>
+<section aria-labelledby="account-browse-title"><h2 id="account-browse-title">账号贴纸包</h2><div class="field"><label for="account-scope">列表范围</label>
+<select id="account-scope"><option value="installed">已安装</option><option value="archived">已归档</option><option value="all">全部</option><option value="search">远程搜索</option></select></div>
+<div class="field" id="account-query-field" hidden><label for="account-query">搜索关键词</label>
+<input id="account-query" type="text" placeholder="输入贴纸包名称或关键词" autocomplete="off" maxlength="128" spellcheck="false"></div>
+<div class="row"><button id="account-load" type="button" class="primary">获取贴纸包</button></div></section></div>
+<details id="proxy-settings" hidden><summary>代理设置（可选）</summary><div class="columns"><div><label>代理地址<select data-secret-op="proxy_url" aria-describedby="secret-state-proxy_url"><option value="keep">保持不变</option><option value="set">设置新值</option><option value="clear">清除</option></select></label>
+<small id="secret-state-proxy_url"></small></div>
+<label>新代理地址<input data-setting="proxy_url" data-type="secret" type="password" autocomplete="new-password" disabled></label></div>
+<p class="note">代理可选，支持 HTTP、HTTPS 和 SOCKS5。保存设置、预览、登录或导入时会生效。</p></details>
+<div class="stack"><div class="row"><label class="check"><input type="checkbox" id="all"><span>全选<small></small></span></label>
+<p role="status" id="selected"></p></div>
+<div><h3>可导入的贴纸包</h3><ul id="packs" aria-label="可导入的贴纸包"></ul></div>
+<label class="check"><input type="checkbox" id="tags" aria-describedby="tags-note"><span>导入贴纸标签<small></small></span></label>
+<p class="note" id="tags-note">将 Telegram 提供的表情符号追加到图片标签，共享图片在所有分组中都能看到。</p></div>
+<div class="stack"><div class="field"><label for="tdata">Telegram Desktop 的 tdata 目录</label>
 <div class="row"><input id="tdata" type="text" placeholder="尚未授权" readonly>
 <button id="pick" type="button">选择目录</button>
 <button id="inspect" type="button">重新检测</button></div></div>
-<div id="suggestions" hidden><p>可在以下常见位置查找 tdata：</p><ul id="candidates"></ul></div>
+<div id="suggestions" hidden><p>可在以下常见位置查找 tdata</p><ul id="candidates"></ul></div>
 <div class="field"><label for="passcode">本地密码（仅本次使用）</label>
 <input id="passcode" type="password" placeholder="设置了 Telegram 本地密码时填写" autocomplete="off"></div>
-<label class="check"><input type="checkbox" id="convert" checked><span>将 WebM 转为 WebP<small>（转换后才能入库）</small></span></label>
-<div class="field" id="tool-settings" hidden><label for="ffmpeg">ffmpeg 工具路径</label>
-<div class="row"><input id="ffmpeg" type="text" placeholder="尚未授权" readonly>
-<button id="tool" type="button">选择 ffmpeg</button></div></div>
-<div class="row"><button id="start" type="button" class="primary">开始导入</button></div></fieldset>
+<label class="check"><input type="checkbox" id="convert" checked><span>转换本地 WebM 视频贴纸<small></small></span></label>
+<p class="note">本地缓存没有可靠的标签信息，仅导入图片。</p></div>
+<div class="columns"><div class="field"><label for="format">动图格式</label>
+<select id="format"><option value="webp">动态 WebP</option><option value="gif">透明 GIF</option></select></div>
+<div class="field"><label for="quality">转换质量</label>
+<select id="quality"><option value="small">体积优先 · 256 px</option><option value="standard">标准 · 512 px</option><option value="high">高质量 · 原尺寸</option></select></div></div>
+<div class="field" id="tool-settings" hidden><label for="ffmpeg">FFmpeg（仅视频贴纸需要）</label>
+<div class="row"><input id="ffmpeg" type="text" placeholder="未选择时跳过视频贴纸" readonly>
+<button id="tool" type="button">选择 FFmpeg</button></div></div>
+<div class="row"><button id="start" type="button" class="primary" disabled hidden>导入本地缓存</button>
+<button id="import-packs" type="button" class="primary" disabled hidden>导入所选贴纸包</button>
+<button id="retry" type="button" hidden>重试失败项</button></div>
+<p class="note" id="destination"></p></fieldset>
 <div class="task">
 <div class="feedback"><p id="status" role="status">等待宿主初始化</p>
-<progress id="progress" max="100" value="0" aria-label="导入进度"></progress>
+<progress id="progress" max="100" value="0" aria-label="任务进度"></progress>
 <p id="elapsed"></p><p id="error" role="alert"></p></div>
 <div class="row"><button id="cancel" type="button" disabled>取消任务</button>
 <button id="reconnect" type="button" hidden>重新获取任务状态</button></div></div>
+<pre id="report"></pre>
 </body>
 </html>
