@@ -1,0 +1,699 @@
+{
+  "schema_version": 3,
+  "id": "ai.assistant",
+  "version": "0.1.0",
+  "display_name": "AI 识图助手",
+  "engines": {
+    "host_api": ">=3.1,<4"
+  },
+  "runtime": {
+    "entry_point": {
+      "group": "ohmymeme.plugins.v3",
+      "name": "ai.assistant",
+      "value": "ohmymeme_plugin_ai_assistant:create_plugin"
+    },
+    "payloads": [
+      {
+        "tag": "py3-none-any",
+        "root": "payloads/py3-none-any"
+      }
+    ]
+  },
+  "permissions": {
+    "library": [
+      "read",
+      "write"
+    ],
+    "ui": [
+      "notify"
+    ],
+    "background": {
+      "tasks": 1,
+      "runtime_seconds": 3600
+    },
+    "events": [
+      "import.completed"
+    ]
+  },
+  "triggers": [
+    {
+      "id": "auto-analyze-import",
+      "type": "event",
+      "event": "import.completed",
+      "action": "analyze-imported"
+    }
+  ],
+  "settings": {
+    "version": 1,
+    "schema": "src/ohmymeme_plugin_ai_assistant/settings.schema.json"
+  },
+  "actions": [
+    {
+      "id": "save-settings",
+      "execution": "request",
+      "uses": [
+        "config@1"
+      ],
+      "input_schema": "src/ohmymeme_plugin_ai_assistant/patch.schema.json",
+      "result_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "error_code",
+          "error",
+          "settings"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error_code": {
+            "type": "string",
+            "enum": [
+              "",
+              "invalid_base_url",
+              "invalid_api_key",
+              "invalid_proxy_url"
+            ]
+          },
+          "error": {
+            "type": "string"
+          },
+          "settings": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "provider_preset",
+              "base_url",
+              "api_key",
+              "model",
+              "proxy_url",
+              "timeout_seconds",
+              "language",
+              "max_tags",
+              "write_mode",
+              "include_ocr",
+              "custom_prompt",
+              "image_max_edge",
+              "animated_grid",
+              "concurrency",
+              "batch_limit",
+              "auto_on_import",
+              "excluded_collection_ids",
+              "privacy_acknowledged"
+            ],
+            "properties": {
+              "provider_preset": {
+                "type": "string",
+                "enum": [
+                  "openai",
+                  "deepseek",
+                  "qwen",
+                  "ollama",
+                  "lmstudio",
+                  "custom"
+                ]
+              },
+              "base_url": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "api_key": {
+                "type": "object",
+                "properties": {
+                  "configured": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "configured"
+                ],
+                "additionalProperties": false
+              },
+              "model": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "proxy_url": {
+                "type": "object",
+                "properties": {
+                  "configured": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "configured"
+                ],
+                "additionalProperties": false
+              },
+              "timeout_seconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 300
+              },
+              "language": {
+                "type": "string",
+                "enum": [
+                  "zh-CN",
+                  "en",
+                  "auto"
+                ]
+              },
+              "max_tags": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 15
+              },
+              "write_mode": {
+                "type": "string",
+                "enum": [
+                  "if_empty",
+                  "append",
+                  "replace"
+                ]
+              },
+              "include_ocr": {
+                "type": "boolean"
+              },
+              "custom_prompt": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "image_max_edge": {
+                "type": "integer",
+                "minimum": 256,
+                "maximum": 1024
+              },
+              "animated_grid": {
+                "type": "boolean"
+              },
+              "concurrency": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "batch_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000
+              },
+              "auto_on_import": {
+                "type": "boolean"
+              },
+              "excluded_collection_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "maxItems": 200
+              },
+              "privacy_acknowledged": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "test-connection",
+      "execution": "request",
+      "uses": [
+        "config@1"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "type": "integer"
+          },
+          "model_found": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ok",
+          "latency_ms",
+          "model_found",
+          "error_code",
+          "error"
+        ]
+      },
+      "timeout_seconds": 660
+    },
+    {
+      "id": "list-models",
+      "execution": "request",
+      "uses": [
+        "config@1"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "models",
+          "error_code",
+          "error"
+        ]
+      },
+      "timeout_seconds": 660
+    },
+    {
+      "id": "stats",
+      "execution": "request",
+      "uses": [
+        "library@1",
+        "storage@1"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "missing_description": {
+            "type": "integer"
+          },
+          "untagged": {
+            "type": "integer"
+          },
+          "cached": {
+            "type": "integer"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "missing_description",
+          "untagged",
+          "cached",
+          "error_code"
+        ]
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "clear-cache",
+      "execution": "request",
+      "uses": [
+        "storage@1"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "cleared": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "cleared"
+        ]
+      },
+      "timeout_seconds": 30
+    },
+    {
+      "id": "analyze-selection",
+      "execution": "task",
+      "background": true,
+      "task": {
+        "cancellable": true,
+        "concurrency": "single",
+        "resources": [
+          "library.transaction"
+        ]
+      },
+      "uses": [
+        "library@1",
+        "storage@1",
+        "config@1",
+        "notify@1"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "meme_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxItems": 200,
+            "minItems": 1
+          },
+          "collection_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "force": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "meme_ids"
+        ]
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "processed": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "failed_items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "meme_id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "error_code": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "meme_id",
+                "name",
+                "error_code"
+              ]
+            }
+          },
+          "error_code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "processed",
+          "updated",
+          "skipped",
+          "failed",
+          "failed_items",
+          "error_code"
+        ]
+      }
+    },
+    {
+      "id": "analyze-batch",
+      "execution": "task",
+      "background": true,
+      "task": {
+        "cancellable": true,
+        "concurrency": "single",
+        "resources": [
+          "library.transaction"
+        ]
+      },
+      "uses": [
+        "library@1",
+        "storage@1",
+        "config@1",
+        "notify@1"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "missing_description",
+              "untagged",
+              "all"
+            ],
+            "default": "missing_description"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "force": {
+            "type": "boolean",
+            "default": false
+          },
+          "retry_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxItems": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "processed": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "failed_items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "meme_id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "error_code": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "meme_id",
+                "name",
+                "error_code"
+              ]
+            }
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "processed_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxItems": 200
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "processed",
+          "updated",
+          "skipped",
+          "failed",
+          "failed_items",
+          "error_code"
+        ]
+      }
+    },
+    {
+      "id": "analyze-imported",
+      "execution": "task",
+      "background": false,
+      "task": {
+        "cancellable": true,
+        "concurrency": "single",
+        "resources": [
+          "library.transaction"
+        ]
+      },
+      "uses": [
+        "library@1",
+        "storage@1",
+        "config@1"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result_schema": {
+        "type": "object",
+        "properties": {
+          "processed": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "failed_items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "meme_id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "error_code": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "meme_id",
+                "name",
+                "error_code"
+              ]
+            }
+          },
+          "error_code": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "processed",
+          "updated",
+          "skipped",
+          "failed",
+          "failed_items",
+          "error_code"
+        ]
+      }
+    }
+  ],
+  "contributes": [
+    {
+      "id": "settings",
+      "point": "settings.section",
+      "label": "AI 识图助手",
+      "view": {
+        "kind": "iframe",
+        "entry": "src/ohmymeme_plugin_ai_assistant/ui/settings.html",
+        "assets_root": "src/ohmymeme_plugin_ai_assistant/ui"
+      },
+      "actions": [
+        "save-settings",
+        "test-connection",
+        "list-models"
+      ]
+    },
+    {
+      "id": "batch",
+      "point": "menu.item",
+      "label": "AI 识图助手",
+      "view": {
+        "kind": "iframe",
+        "entry": "src/ohmymeme_plugin_ai_assistant/ui/batch.html",
+        "assets_root": "src/ohmymeme_plugin_ai_assistant/ui"
+      },
+      "actions": [
+        "stats",
+        "analyze-batch",
+        "clear-cache"
+      ]
+    },
+    {
+      "id": "context-analyze",
+      "point": "main.context_menu",
+      "label": "AI 识图与打标",
+      "action": "analyze-selection",
+      "when": {
+        "has_selection": true
+      }
+    }
+  ]
+}

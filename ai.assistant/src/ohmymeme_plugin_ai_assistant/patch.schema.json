@@ -1,0 +1,166 @@
+{
+  "type": "object",
+  "properties": {
+    "provider_preset": {
+      "type": "string",
+      "enum": [
+        "openai",
+        "deepseek",
+        "qwen",
+        "ollama",
+        "lmstudio",
+        "custom"
+      ],
+      "title": "服务商预设",
+      "default": "openai"
+    },
+    "base_url": {
+      "type": "string",
+      "maxLength": 512,
+      "title": "API Base URL",
+      "default": "https://api.openai.com/v1"
+    },
+    "api_key": {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": [
+            "keep",
+            "set",
+            "clear"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2048,
+          "x-secret": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "maxLength": 256,
+      "title": "模型名称",
+      "default": "gpt-4o-mini"
+    },
+    "proxy_url": {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": [
+            "keep",
+            "set",
+            "clear"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2048,
+          "x-secret": true
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation"
+      ]
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 300,
+      "title": "请求超时（秒）",
+      "default": 45
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "zh-CN",
+        "en",
+        "auto"
+      ],
+      "title": "输出语言",
+      "default": "zh-CN"
+    },
+    "max_tags": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 15,
+      "title": "最大标签数",
+      "default": 6
+    },
+    "write_mode": {
+      "type": "string",
+      "enum": [
+        "if_empty",
+        "append",
+        "replace"
+      ],
+      "title": "写入策略",
+      "default": "if_empty"
+    },
+    "include_ocr": {
+      "type": "boolean",
+      "title": "提取图中文字（OCR）",
+      "default": true
+    },
+    "custom_prompt": {
+      "type": "string",
+      "maxLength": 1000,
+      "title": "补充提示词",
+      "default": ""
+    },
+    "image_max_edge": {
+      "type": "integer",
+      "minimum": 256,
+      "maximum": 1024,
+      "title": "预览图最大边长",
+      "default": 768
+    },
+    "animated_grid": {
+      "type": "boolean",
+      "title": "动图 2x2 关键帧拼图",
+      "default": true
+    },
+    "concurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 6,
+      "title": "并发请求数",
+      "default": 2
+    },
+    "batch_limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2000,
+      "title": "单次批量上限",
+      "default": 100
+    },
+    "auto_on_import": {
+      "type": "boolean",
+      "title": "导入新图后自动识图",
+      "default": false
+    },
+    "excluded_collection_ids": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "maxItems": 200,
+      "title": "排除的分组 ID",
+      "default": []
+    },
+    "privacy_acknowledged": {
+      "type": "boolean",
+      "title": "已确认将图片发送至所配置的远端端点",
+      "default": false
+    }
+  },
+  "additionalProperties": false
+}
