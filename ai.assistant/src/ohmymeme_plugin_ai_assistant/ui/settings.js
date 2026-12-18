@@ -10,15 +10,23 @@ const controls = [...document.querySelectorAll('input, select, textarea')]
 const fields = controls.filter(node => !secrets.includes(node.id) && !node.id.endsWith('_op'))
 let saved, busy = false
 
-// 地址变化时重新确认图片外发，保留用户已有的密钥操作选择。
+// 地址变化时分别重新确认图片与文字外发。
 function endpoint() {
   const url = el('base_url').value
-  el('privacy').hidden = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url)
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url)
+  const proxyOp = el('proxy_url_op').value
+  const proxy = proxyOp === 'set' || (proxyOp === 'keep' && saved?.proxy_url?.configured)
+  el('privacy').hidden = local && !proxy
+  el('image_privacy').hidden = local
   el('changed').hidden = !saved?.api_key?.configured || url === saved.base_url || el('api_key_op').value !== 'keep'
 }
 el('base_url').addEventListener('input', () => {
   el('privacy_acknowledged').checked = false
+  el('text_privacy_acknowledged').checked = false
   endpoint()
+})
+el('proxy_url').addEventListener('input', () => {
+  el('text_privacy_acknowledged').checked = false
 })
 el('provider_preset').addEventListener('change', event => {
   const preset = presets[event.target.value]
@@ -29,13 +37,17 @@ el('provider_preset').addEventListener('change', event => {
     el('models').replaceChildren()
   }
 })
+function updateSecretField(key) {
+  const set = el(key + '_op').value === 'set'
+  el(key + '_field').hidden = !set
+  el(key).required = set
+  if (!set) el(key).value = ''
+  endpoint()
+}
 for (const key of secrets) {
   el(key + '_op').addEventListener('change', () => {
-    const set = el(key + '_op').value === 'set'
-    el(key + '_field').hidden = !set
-    el(key).required = set
-    if (!set) el(key).value = ''
-    endpoint()
+    if (key === 'proxy_url') el('text_privacy_acknowledged').checked = false
+    updateSecretField(key)
   })
 }
 
@@ -50,7 +62,7 @@ function fill(values) {
   for (const key of secrets) {
     el(key + '_state').textContent = values[key]?.configured ? '已配置' : '未配置'
     el(key + '_op').value = 'keep'
-    el(key + '_op').dispatchEvent(new Event('change'))
+    updateSecretField(key)
   }
 }
 

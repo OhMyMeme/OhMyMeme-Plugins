@@ -160,6 +160,11 @@
       "type": "boolean",
       "title": "已确认将图片发送至所配置的远端端点",
       "default": false
+    },
+    "text_privacy_acknowledged": {
+      "type": "boolean",
+      "title": "已确认向远端端点或代理发送搜索文字",
+      "default": false
     }
   },
   "additionalProperties": false

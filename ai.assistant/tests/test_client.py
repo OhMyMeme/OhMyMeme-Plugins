@@ -179,3 +179,36 @@ def test_privacy():
         validate_proxy_url("https://proxy\r")
     with pytest.raises(ValueError, match="privacy_confirmation_required"):
         infer(dict(base_url="https://example.org", model="x"))
+
+
+def test_text_query_request(monkeypatch):
+    requests = []
+
+    def request(settings, path, payload, cancelled):
+        requests.append((path, payload))
+        return {"choices": [{"message": {"content": '{"tags":["困猫"]}'}}]}
+
+    monkeypatch.setattr(client, "_request", request)
+    settings = dict(base_url="https://example.org/v1", model="vision")
+    messages = [dict(role="user", content="想睡觉了")]
+    settings["privacy_acknowledged"] = True
+    with pytest.raises(ValueError, match="text_confirmation_required"):
+        client.analyze_query(settings, messages)
+    assert not requests
+    settings.update(privacy_acknowledged=False, text_privacy_acknowledged=True)
+    assert client.analyze_query(settings, messages) == '{"tags":["困猫"]}'
+    assert requests[0][0] == "/chat/completions"
+    assert requests[0][1]["messages"] == messages
+    assert requests[0][1]["max_tokens"] == 512
+    settings.update(
+        base_url="http://localhost:11434/v1",
+        proxy_url="http://proxy.invalid",
+        text_privacy_acknowledged=False,
+    )
+    with pytest.raises(ValueError, match="text_confirmation_required"):
+        client.analyze_query(settings, messages)
+    settings["proxy_url"] = ""
+    assert client.analyze_query(settings, messages) == '{"tags":["困猫"]}'
+    settings["model"] = ""
+    with pytest.raises(ValueError, match="invalid_model"):
+        client.analyze_query(settings, messages)

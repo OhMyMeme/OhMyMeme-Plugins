@@ -9,7 +9,14 @@ from ohmymeme_plugin_sdk import (
 )
 
 from . import cache, client
-from .analyzer import build_messages, parse_analysis
+from .analyzer import (
+    build_messages,
+    build_query_messages,
+    exact_emoji_tag,
+    parse_analysis,
+    search_concepts,
+    search_score,
+)
 from .settings import check_inference, validate_base_url, validate_proxy_url
 
 
@@ -21,6 +28,7 @@ def save_settings(ctx, args):
             patch["base_url"] = validate_base_url(patch["base_url"])
             if patch["base_url"] != ctx.settings.get("base_url"):
                 patch.setdefault("privacy_acknowledged", False)
+                patch.setdefault("text_privacy_acknowledged", False)
         for key in ("api_key", "proxy_url"):
             if key not in patch:
                 continue
@@ -34,8 +42,16 @@ def save_settings(ctx, args):
                     raise ValueError("invalid_" + key)
                 if key == "proxy_url":
                     change["value"] = validate_proxy_url(change["value"])
+                    if change["value"] != ctx.settings.get("proxy_url", ""):
+                        patch.setdefault("text_privacy_acknowledged", False)
             elif "value" in change:
                 raise ValueError("invalid_" + key)
+            elif (
+                key == "proxy_url"
+                and change["operation"] == "clear"
+                and ctx.settings.get(key)
+            ):
+                patch.setdefault("text_privacy_acknowledged", False)
     except ValueError as exc:
         code = str(exc)
         message = {
@@ -70,6 +86,7 @@ def _rows(ctx, ids=None, scope="all"):
     query = {"exclude_collection_ids": ctx.settings.get("excluded_collection_ids", [])}
     if ids is not None:
         for chunk in batched(dict.fromkeys(ids), 200):
+            ctx.check_cancelled()
             yield from ctx.call("library@1", "query", dict(query, ids=list(chunk)))[
                 "items"
             ]
@@ -78,11 +95,15 @@ def _rows(ctx, ids=None, scope="all"):
         query[scope] = True
     after = 0
     while True:
+        ctx.check_cancelled()
         page = ctx.call("library@1", "query", dict(query, limit=200, after_id=after))
         yield from page["items"]
         if not page["has_more"]:
             return
-        after = page["next_after_id"]
+        next_after = page["next_after_id"]
+        if type(next_after) is not int or next_after <= after:
+            raise ValueError("invalid_query_cursor")
+        after = next_after
 
 
 # 统计只计入当前可见且配置匹配的缓存。
@@ -143,6 +164,117 @@ def _infer(ctx, row, preview):
         description_mode=settings.get("write_mode", "if_empty"),
         add_tags=parsed["tags"],
     )
+
+
+# 仅取指定且未排除的图片，预览导出后再次核对其身份和分组资格。
+def _search_image(ctx, image_id):
+    row = next(_rows(ctx, [image_id]), None)
+    if row is None or row["id"] != image_id:
+        raise client.ClientError("image_unavailable")
+    try:
+        preview = _preview(ctx, row)
+    except TaskCancelled:
+        raise
+    except Exception:
+        raise client.ClientError("preview_failed") from None
+    current = next(_rows(ctx, [image_id]), None)
+    if (
+        current is None
+        or current["id"] != image_id
+        or current["file_hash"] != row["file_hash"]
+    ):
+        raise client.ClientError("image_unavailable")
+    ctx.check_cancelled()
+    return client.analyze_image(ctx.settings, *preview, cancelled=ctx.cancelled)
+
+
+# 搜索只发送查询词或选中图片，图库候选的描述与标签留在本机。
+def search_library(ctx, args):
+    result = dict(version=1, hits=[], error_code="")
+    query, image_id, limit = args["query"], args["image_id"], args["limit"]
+    if not ((query.strip() and image_id == 0) or (query == "" and image_id > 0)):
+        return dict(result, error_code="invalid_search_input")
+    if not ctx.supports(LIBRARY_QUERY) or (
+        image_id and not ctx.supports(LIBRARY_EXPORT_PREVIEW)
+    ):
+        return dict(result, error_code="host_upgrade_required")
+    ctx.check_cancelled()
+    try:
+        check_inference(ctx.settings, text=not image_id)
+    except ValueError as exc:
+        return dict(result, error_code=str(exc))
+    try:
+        if image_id:
+            raw = _search_image(ctx, image_id)
+        else:
+            raw = client.analyze_query(
+                ctx.settings,
+                build_query_messages(ctx.settings, query),
+                cancelled=ctx.cancelled,
+            )
+        ctx.check_cancelled()
+        analysis = parse_analysis(
+            raw,
+            max_tags=15,
+            include_ocr=bool(image_id and ctx.settings.get("include_ocr", True)),
+        )
+        if (
+            not analysis["description"]
+            and not analysis["tags"]
+            and not exact_emoji_tag(query)
+        ):
+            return dict(result, error_code="empty_analysis")
+        concepts = search_concepts(analysis, query)
+        if not concepts:
+            return dict(result, error_code="empty_analysis")
+        scores = {}
+        for row in _rows(ctx):
+            ctx.check_cancelled()
+            candidate = row["id"]
+            if type(candidate) is not int or candidate <= 0 or candidate == image_id:
+                continue
+            score = search_score(concepts, row)
+            if score > 0:
+                scores[candidate] = max(score, scores.get(candidate, 0))
+        ctx.check_cancelled()
+        ranked = sorted(scores, key=lambda candidate: (-scores[candidate], candidate))
+        for batch in batched(ranked, limit):
+            # 分页期间可能有分组变化，提交前重新核对命中的可见资格。
+            eligible = {row["id"] for row in _rows(ctx, batch)}
+            for candidate in batch:
+                if candidate in eligible:
+                    result["hits"].append(dict(id=candidate, score=scores[candidate]))
+                    if len(result["hits"]) == limit:
+                        break
+            if len(result["hits"]) == limit:
+                break
+        if result["hits"]:
+            # 补齐候选期间早先命中可能失去资格，最后统一复核整份排名。
+            eligible = {
+                row["id"] for row in _rows(ctx, [hit["id"] for hit in result["hits"]])
+            }
+            result["hits"] = [hit for hit in result["hits"] if hit["id"] in eligible]
+        ctx.check_cancelled()
+        return result
+    except TaskCancelled:
+        raise
+    except client.ClientError as exc:
+        code = exc.code
+        if code not in (
+            "image_unavailable",
+            "preview_failed",
+            "auth_failed",
+            "request_failed",
+            "invalid_response",
+        ) and not (
+            type(exc.status) is int
+            and 100 <= exc.status <= 599
+            and code == f"http_{exc.status}"
+        ):
+            code = "inference_failed"
+        return dict(result, hits=[], error_code=code)
+    except Exception:
+        return dict(result, hits=[], error_code="search_failed")
 
 
 # 失败项保留重试所需的身份，不含服务端响应。
@@ -307,6 +439,7 @@ class Assistant:
         )
         registrar.action("list-models", list_models)
         registrar.action("stats", stats)
+        registrar.action("search-library", search_library)
         registrar.action(
             "clear-cache", lambda ctx, args: dict(cleared=cache.clear_all(ctx))
         )

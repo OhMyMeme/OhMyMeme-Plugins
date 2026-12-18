@@ -32,7 +32,8 @@
 <section><h2>自动化与隐私</h2><div class="grid">
   <label class="check wide"><input id="auto_on_import" type="checkbox">导入新图后自动识图</label>
   <label class="wide">排除的分组 ID（含子分组）<input id="excluded_collection_ids" placeholder="输入正整数，用逗号分隔，最多 200 个"></label>
-</div><div id="privacy"><p>识图会将预览图和提示词发送到所填服务，可能产生费用。请先排除含敏感信息的分组。</p>
-<label class="check"><input id="privacy_acknowledged" type="checkbox">确认向此远端服务发送图片</label></div></section>
+</div><div id="privacy" hidden><p>使用远端模型时，识图会发送预览图和提示词，文本搜索会发送搜索文字和提示词，可能产生费用。请先排除含敏感信息的分组。</p>
+<label id="image_privacy" class="check"><input id="privacy_acknowledged" type="checkbox">确认向此远端服务发送图片</label>
+<label class="check"><input id="text_privacy_acknowledged" type="checkbox">确认向此远端服务或代理发送搜索文字</label></div></section>
 <footer><button id="save" class="primary">保存设置</button><button id="test">保存并测试连接</button><p role="status" id="status"></p></footer>
 </main></body></html>

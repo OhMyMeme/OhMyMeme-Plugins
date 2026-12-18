@@ -1,5 +1,6 @@
 import shutil
 import sys
+from math import isfinite
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ from ohmymeme_plugin_ai_assistant import client, create_plugin
 from ohmymeme_plugin_sdk import (
     Registrar,
     TaskCancelled,
+    apply_defaults,
     load_descriptor,
     validate_value,
 )
@@ -112,6 +114,47 @@ def test_save_key(ctx, dispatch):
     assert "private" not in str(result)
 
 
+def test_text_consent_setting_default_and_destination_change(ctx, dispatch):
+    schema = load_descriptor(ROOT)["settings"]["schema"]
+    old = apply_defaults(schema, {"privacy_acknowledged": True})
+    assert old["privacy_acknowledged"] is True
+    assert old["text_privacy_acknowledged"] is False
+    ctx.settings.update(privacy_acknowledged=True, text_privacy_acknowledged=True)
+    unchanged = dispatch("save-settings", base_url=ctx.settings["base_url"])["settings"]
+    assert unchanged["privacy_acknowledged"] and unchanged["text_privacy_acknowledged"]
+    changed = dispatch("save-settings", base_url="https://example.invalid/v1")[
+        "settings"
+    ]
+    assert (
+        not changed["privacy_acknowledged"] and not changed["text_privacy_acknowledged"]
+    )
+    accepted = dispatch(
+        "save-settings",
+        base_url="https://example.invalid/v1",
+        text_privacy_acknowledged=True,
+    )["settings"]
+    assert (
+        accepted["text_privacy_acknowledged"] and not accepted["privacy_acknowledged"]
+    )
+    ctx.settings["proxy_url"] = "http://old.invalid"
+    for operation in (
+        {"operation": "clear"},
+        {"operation": "set", "value": "http://new.invalid"},
+    ):
+        changed = dispatch("save-settings", proxy_url=operation)["settings"]
+        assert (
+            changed["privacy_acknowledged"] and not changed["text_privacy_acknowledged"]
+        )
+        accepted = dispatch(
+            "save-settings", proxy_url=operation, text_privacy_acknowledged=True
+        )["settings"]
+        assert accepted["text_privacy_acknowledged"]
+    kept = dispatch("save-settings", proxy_url={"operation": "keep"})["settings"]
+    assert kept["text_privacy_acknowledged"]
+    with pytest.raises(ValueError):
+        dispatch("save-settings", text_privacy_acknowledged="true")
+
+
 def test_selection(ctx, dispatch):
     assert dispatch("analyze-selection", meme_ids=[1])["updated"] == 1
     assert (
@@ -196,6 +239,232 @@ def test_cancel(ctx, dispatch):
     assert not list(ctx.workspace.iterdir())
 
 
+def test_search_query(ctx, dispatch, monkeypatch):
+    ctx.rows = [dict(ctx.rows[0], id=i, file_hash=f"{i:064x}") for i in range(1, 205)]
+    ctx.rows[0] = dict(ctx.rows[0], tags=["困猫"])
+    ctx.rows[1] = dict(ctx.rows[1], description="小猫闭着眼睛打哈欠")
+    ctx.rows[2] = dict(ctx.rows[2], tags=["困猫"], collection_ids=[2])
+    ctx.rows[202] = dict(ctx.rows[202], tags=["困猫"])
+    ctx.rows.insert(1, ctx.rows[0].copy())
+    ctx.settings["excluded_collection_ids"] = [2]
+    requests = []
+
+    def expand(settings, messages, *, cancelled):
+        requests.append(messages)
+        return '{"description":"猫咪困倦","tags":["困猫","打哈欠"]}'
+
+    monkeypatch.setattr(client, "analyze_query", expand)
+    result = dispatch(
+        "search-library", version=1, query="想睡觉了", image_id=0, limit=3
+    )
+    assert result["version"] == 1 and result["error_code"] == ""
+    assert [hit["id"] for hit in result["hits"]] == [1, 203, 2]
+    assert all(isfinite(hit["score"]) and hit["score"] > 0 for hit in result["hits"])
+    assert requests[0][-1] == dict(role="user", content="想睡觉了")
+    assert "小猫闭着眼睛打哈欠" not in str(requests)
+    assert len(requests) == 1 and not ctx.images
+    assert all(s == "library@1" and m == "query" for s, m, _ in ctx.calls)
+    assert len([args for _, _, args in ctx.calls if "after_id" in args]) == 2
+    assert all(args["exclude_collection_ids"] == [2] for _, _, args in ctx.calls)
+    assert not ctx.patches and not ctx.kv
+
+
+def test_search_image(ctx, dispatch):
+    ctx.settings["excluded_collection_ids"] = [2]
+    ctx.rows[1]["tags"] = ["喵"]
+    ctx.rows[2]["description"] = "猫"
+    ctx.rows[3]["tags"] = ["喵"]
+    result = dispatch("search-library", version=1, query="", image_id=1, limit=1)
+    assert result["error_code"] == ""
+    assert [hit["id"] for hit in result["hits"]] == [4]
+    assert ctx.images == [1] and not list(ctx.workspace.iterdir())
+    assert not ctx.patches and not ctx.kv
+    for source in (2, 999):
+        result = dispatch(
+            "search-library", version=1, query="", image_id=source, limit=1
+        )
+        assert result["error_code"] == "image_unavailable" and not result["hits"]
+    assert ctx.images == [1]
+    assert all(m in ("query", "export_preview") for _, m, _ in ctx.calls)
+
+
+def test_search_privacy_and_input(ctx, dispatch, monkeypatch):
+    ctx.settings["base_url"] = "https://example.invalid/v1"
+    monkeypatch.setattr(
+        client, "analyze_query", lambda *a, **kw: pytest.fail("sent query")
+    )
+    for query, image_id, code in (
+        ("hello", 0, "text_confirmation_required"),
+        ("", 1, "privacy_confirmation_required"),
+    ):
+        result = dispatch(
+            "search-library", version=1, query=query, image_id=image_id, limit=1
+        )
+        assert result["error_code"] == code
+    for query, image_id in (("", 0), ("  ", 0), ("hello", 1), (" ", 1)):
+        result = dispatch(
+            "search-library", version=1, query=query, image_id=image_id, limit=1
+        )
+        assert result["error_code"] == "invalid_search_input"
+    for kwargs in (
+        {"query": "x" * 501},
+        {"image_id": True},
+        {"limit": 0},
+        {"limit": 101},
+        {"version": 2},
+    ):
+        args = dict(version=1, query="hello", image_id=0, limit=1)
+        args.update(kwargs)
+        with pytest.raises(ValueError):
+            dispatch("search-library", **args)
+    assert not ctx.calls and not ctx.images
+
+
+def test_search_independent_consents(ctx, dispatch, monkeypatch):
+    ctx.settings.update(
+        base_url="https://example.invalid/v1", privacy_acknowledged=True
+    )
+    requests = []
+
+    def expand(*args, **kwargs):
+        requests.append(True)
+        return '{"tags":["猫"]}'
+
+    monkeypatch.setattr(client, "analyze_query", expand)
+    args = dict(version=1, query="猫", image_id=0, limit=1)
+    assert (
+        dispatch("search-library", **args)["error_code"] == "text_confirmation_required"
+    )
+    assert not requests and not ctx.calls
+    ctx.settings.update(privacy_acknowledged=False, text_privacy_acknowledged=True)
+    assert dispatch("search-library", **args)["error_code"] == ""
+    assert requests == [True] and not ctx.images
+    assert (
+        dispatch("search-library", version=1, query="", image_id=1, limit=1)[
+            "error_code"
+        ]
+        == "privacy_confirmation_required"
+    )
+    ctx.settings.update(
+        base_url="http://localhost:11434/v1",
+        proxy_url="http://proxy.invalid",
+        text_privacy_acknowledged=False,
+    )
+    assert (
+        dispatch("search-library", **args)["error_code"] == "text_confirmation_required"
+    )
+    assert requests == [True]
+
+
+def test_search_cancellation_and_error(ctx, dispatch, monkeypatch):
+    def fail(*args, **kwargs):
+        raise client.ClientError("credential-secret")
+
+    monkeypatch.setattr(client, "analyze_query", fail)
+    args = dict(version=1, query="hello", image_id=0, limit=1)
+    assert dispatch("search-library", **args) == dict(
+        version=1, hits=[], error_code="inference_failed"
+    )
+
+    def stop(*args, **kwargs):
+        ctx.stop = True
+        return '{"tags":["hello"]}'
+
+    monkeypatch.setattr(client, "analyze_query", stop)
+    with pytest.raises(TaskCancelled):
+        dispatch("search-library", **args)
+    assert not ctx.calls
+
+
+def test_search_rechecks_exclusions(ctx, dispatch):
+    ctx.settings["excluded_collection_ids"] = [99]
+    call = ctx._call
+
+    def move_before_inference(service, method, args, **kwargs):
+        result = call(service, method, args, **kwargs)
+        if method == "export_preview":
+            ctx.rows[0]["collection_ids"] = [99]
+        return result
+
+    ctx._call = move_before_inference
+    result = dispatch("search-library", version=1, query="", image_id=1, limit=1)
+    assert result["error_code"] == "image_unavailable" and not ctx.images
+    assert not list(ctx.workspace.iterdir())
+
+
+def test_search_rechecks_result_and_fills_limit(ctx, dispatch, monkeypatch):
+    ctx.settings["excluded_collection_ids"] = [99]
+    ctx.rows[0]["tags"] = ctx.rows[1]["tags"] = ["困猫"]
+    monkeypatch.setattr(client, "analyze_query", lambda *a, **kw: '{"tags":["困猫"]}')
+    call = ctx._call
+
+    def move_after_scan(service, method, args, **kwargs):
+        result = call(service, method, args, **kwargs)
+        if method == "query" and "after_id" in args:
+            ctx.rows[0] = dict(ctx.rows[0], collection_ids=[99])
+        return result
+
+    ctx._call = move_after_scan
+    result = dispatch("search-library", version=1, query="困猫", image_id=0, limit=1)
+    assert result["error_code"] == "" and [hit["id"] for hit in result["hits"]] == [2]
+
+
+def test_search_final_batch_rechecks_earlier_hits(ctx, dispatch, monkeypatch):
+    ctx.settings["excluded_collection_ids"] = [99]
+    for row in ctx.rows[:4]:
+        row["tags"] = ["困猫"]
+    monkeypatch.setattr(client, "analyze_query", lambda *a, **kw: '{"tags":["困猫"]}')
+    call = ctx._call
+
+    def move_during_fill(service, method, args, **kwargs):
+        if method == "query" and args.get("ids") == [1, 2]:
+            ctx.rows[1]["collection_ids"] = [99]
+        elif method == "query" and args.get("ids") == [3, 4]:
+            ctx.rows[0]["collection_ids"] = [99]
+        return call(service, method, args, **kwargs)
+
+    ctx._call = move_during_fill
+    result = dispatch("search-library", version=1, query="困猫", image_id=0, limit=2)
+    assert result["error_code"] == "" and [hit["id"] for hit in result["hits"]] == [3]
+    assert [args["ids"] for _, _, args in ctx.calls if "ids" in args] == [
+        [1, 2],
+        [3, 4],
+        [1, 3],
+    ]
+
+
+@pytest.mark.parametrize(
+    "emoji", ["😺", "👩🏽‍💻", "#️⃣", "1️⃣", "🇨🇳", "‼️", "↔️", "ℹ️", "🏽"]
+)
+def test_search_exact_emoji(ctx, dispatch, monkeypatch, emoji):
+    ctx.rows[0]["tags"] = [emoji]
+    ctx.rows[1]["tags"] = [emoji + "!"]
+    ctx.rows[2]["tags"] = ["!"]
+    ctx.rows[3]["tags"] = ["😹"]
+    monkeypatch.setattr(client, "analyze_query", lambda *a, **kw: '{"tags":[]}')
+    result = dispatch("search-library", version=1, query=emoji, image_id=0, limit=10)
+    assert result["error_code"] == "" and [hit["id"] for hit in result["hits"]] == [1]
+    monkeypatch.setattr(client, "analyze_query", lambda *a, **kw: '{"tags":["!"]}')
+    result = dispatch("search-library", version=1, query="!", image_id=0, limit=10)
+    assert not result["hits"]
+
+
+def test_search_cancel_during_pagination(ctx, dispatch, monkeypatch):
+    ctx.rows = [dict(ctx.rows[0], id=i) for i in range(1, 205)]
+    monkeypatch.setattr(client, "analyze_query", lambda *a, **kw: '{"tags":["猫"]}')
+    call = ctx._call
+
+    def stop_after_page(service, method, args, **kwargs):
+        result = call(service, method, args, **kwargs)
+        ctx.stop = True
+        return result
+
+    ctx._call = stop_after_page
+    with pytest.raises(TaskCancelled):
+        dispatch("search-library", version=1, query="猫", image_id=0, limit=1)
+    assert len(ctx.calls) == 1 and ctx.calls[0][2]["after_id"] == 0
+
+
 def test_worker(tmp_path, monkeypatch):
     package = tmp_path / "package"
     shutil.copytree(
@@ -214,10 +483,10 @@ def test_worker(tmp_path, monkeypatch):
             protocol_version=3,
             plugin_id="ai.assistant",
             generation=1,
-            host=dict(host_api="3.1.0", features=[]),
+            host=dict(host_api="3.2.0", features=[]),
         )
     )
-    assert len(info["actions"]) == 8
+    assert len(info["actions"]) == 9
     result = worker.invoke(
         dict(task_id="test", action="stats", workspace=str(tmp_path))
     )

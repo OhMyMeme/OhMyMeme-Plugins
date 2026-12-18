@@ -64,6 +64,7 @@ function explain(code) {
   return ({
     host_upgrade_required: '请升级宿主以使用图库识图功能。',
     privacy_confirmation_required: '请先在插件设置中确认将预览图发送到远端。',
+    text_confirmation_required: '请先在插件设置中确认向远端服务或代理发送搜索文字。',
     invalid_base_url: '请填写不含凭据、查询参数或片段的 HTTP(S) 地址。',
     invalid_proxy_url: '仅支持 http:// 代理，标准库无法与代理建立 TLS 加密连接。请改用可信 HTTP 代理或清除代理。',
     invalid_model: '请填写视觉模型名称。',

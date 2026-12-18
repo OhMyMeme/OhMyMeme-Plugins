@@ -1,10 +1,10 @@
 {
   "schema_version": 3,
   "id": "ai.assistant",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "display_name": "AI 识图助手",
   "engines": {
-    "host_api": ">=3.1,<4"
+    "host_api": ">=3.2,<4"
   },
   "runtime": {
     "entry_point": {
@@ -48,6 +48,50 @@
     "schema": "src/ohmymeme_plugin_ai_assistant/settings.schema.json"
   },
   "actions": [
+    {
+      "id": "search-library",
+      "execution": "task",
+      "background": false,
+      "task": {
+        "cancellable": true,
+        "concurrency": "single",
+        "resources": []
+      },
+      "uses": ["library@1"],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "query", "image_id", "limit"],
+        "properties": {
+          "version": {"type": "integer", "enum": [1]},
+          "query": {"type": "string", "maxLength": 500},
+          "image_id": {"type": "integer", "minimum": 0},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        }
+      },
+      "result_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["version", "hits", "error_code"],
+        "properties": {
+          "version": {"type": "integer", "enum": [1]},
+          "hits": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "score"],
+              "properties": {
+                "id": {"type": "integer", "minimum": 1},
+                "score": {"type": "number"}
+              }
+            }
+          },
+          "error_code": {"type": "string"}
+        }
+      }
+    },
     {
       "id": "save-settings",
       "execution": "request",
@@ -104,7 +148,8 @@
               "batch_limit",
               "auto_on_import",
               "excluded_collection_ids",
-              "privacy_acknowledged"
+              "privacy_acknowledged",
+              "text_privacy_acknowledged"
             ],
             "properties": {
               "provider_preset": {
@@ -213,6 +258,9 @@
                 "maxItems": 200
               },
               "privacy_acknowledged": {
+                "type": "boolean"
+              },
+              "text_privacy_acknowledged": {
                 "type": "boolean"
               }
             }
@@ -656,6 +704,12 @@
     }
   ],
   "contributes": [
+    {
+      "id": "search-provider",
+      "point": "main.search_provider",
+      "label": "AI 语义搜索",
+      "action": "search-library"
+    },
     {
       "id": "settings",
       "point": "settings.section",

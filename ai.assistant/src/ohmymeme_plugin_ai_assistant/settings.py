@@ -56,11 +56,16 @@ def is_local_endpoint(url):
     )
 
 
-# 所有图片请求均在构造请求体前复核同意状态。
-def check_inference(settings):
+# 在构造请求体前按数据类型独立复核外发授权。
+def check_inference(settings, *, text=False):
     local = is_local_endpoint(settings.get("base_url", ""))
-    validate_proxy_url(settings.get("proxy_url", ""))
+    proxy = validate_proxy_url(settings.get("proxy_url", ""))
     if not settings.get("model", "").strip():
         raise ValueError("invalid_model")
-    if not local and settings.get("privacy_acknowledged") is not True:
+    if text:
+        if (not local or proxy) and settings.get(
+            "text_privacy_acknowledged"
+        ) is not True:
+            raise ValueError("text_confirmation_required")
+    elif not local and settings.get("privacy_acknowledged") is not True:
         raise ValueError("privacy_confirmation_required")

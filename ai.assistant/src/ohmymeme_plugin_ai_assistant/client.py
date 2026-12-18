@@ -163,9 +163,22 @@ def analyze_image(settings, image_bytes, mime_type, messages, *, cancelled=None)
         "type": "image_url",
         "image_url": {"url": f"data:{mime_type};base64,{encoded}"},
     }
+    return _complete(
+        settings, [*messages[:-1], dict(user, content=[*parts, image])], cancelled
+    )
+
+
+# 文本查询复用相同的隐私门禁、超时及重试策略。
+def analyze_query(settings, messages, *, cancelled=None):
+    check_inference(settings, text=True)
+    return _complete(settings, messages, cancelled)
+
+
+# 统一解析文本与视觉模型的 JSON 输出。
+def _complete(settings, messages, cancelled):
     payload = dict(
         model=settings["model"],
-        messages=[*messages[:-1], dict(user, content=[*parts, image])],
+        messages=messages,
         temperature=0.2,
         max_tokens=512,
         response_format={"type": "json_object"},

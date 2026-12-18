@@ -1,6 +1,11 @@
 import json
 
-from ohmymeme_plugin_ai_assistant.analyzer import build_messages, parse_analysis
+from ohmymeme_plugin_ai_assistant.analyzer import (
+    build_messages,
+    parse_analysis,
+    search_concepts,
+    search_score,
+)
 
 
 def test_json_cleanup():
@@ -38,3 +43,22 @@ def test_prompt():
     assert "英文" in messages[0]["content"] and "不提取" in messages[0]["content"]
     assert "2×2" in messages[1]["content"] and "简短" in messages[1]["content"]
     assert "secret" not in str(messages)
+
+
+def test_model_emoji_tags_remain_exact():
+    for arrow in ("\u2934\ufe0f", "\u2935\ufe0f"):
+        terms = search_concepts({"tags": [arrow], "description": ""})
+        assert search_score(terms, dict(tags=[arrow], description="")) == 1
+    analysis = parse_analysis('{"tags":["#️⃣","👩🏽‍💻","!"]}')
+    assert analysis["tags"] == ["#️⃣", "👩🏽‍💻", "!"]
+    concepts = search_concepts(analysis)
+    assert search_score(concepts, dict(tags=["#️⃣"], description="")) > 0
+    assert search_score(concepts, dict(tags=["👩🏽‍💻"], description="")) > 0
+    assert search_score(concepts, dict(tags=["👩‍💻", "!", "#"], description="")) == 0
+    assert (
+        search_score(
+            search_concepts(parse_analysis('{"tags":["1"]}')),
+            dict(tags=["1️⃣"], description=""),
+        )
+        == 0
+    )
