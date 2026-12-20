@@ -9,14 +9,14 @@
       "id": "source.douyin",
       "name": "抖音",
       "description": "导入抖音表情。（预览版）",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-source.douyin-v0.1.1-cp312-cp312-win_amd64.zip",
-          "sha256": "c6c6f0bc21bb2f999a35250a3f1ef57292f7d04b83b6d5ef3a60cbea9de9ead5"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-source.douyin-v0.1.2-cp312-cp312-win_amd64.zip",
+          "sha256": "949b5f8169b835d3d3d52082ca6ae7b58920684482b3d4898281f168930e8be7"
         }
       ]
     },
@@ -24,14 +24,14 @@
       "id": "source.qq-mobile",
       "name": "手机版 QQ",
       "description": "通过 ADB 导出手机版 QQ 表情。（预览版）",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-source.qq-mobile-v0.1.1-cp312-cp312-win_amd64.zip",
-          "sha256": "bf4199bcefd3c30b6af81635c67a09733be77149ca8f6e28feb052263b346b4e"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-source.qq-mobile-v0.1.2-cp312-cp312-win_amd64.zip",
+          "sha256": "ff47995e401c33bb556dc1e5c726037bc95df8d5442e58b91ca002650eb95788"
         }
       ]
     },
@@ -39,14 +39,14 @@
       "id": "source.qqnt",
       "name": "QQNT",
       "description": "自动检测默认 QQ 用户数据目录和账号，导入或导出收藏表情。（预览版）",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.3-rc.1",
-          "name": "OhMyMeme-extension-source.qqnt-v0.1.3-cp312-cp312-win_amd64.zip",
-          "sha256": "36d47ea720103167d1ca238b077f083eccbf0fa5d6ae48cdc9dff40481e6148e"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-source.qqnt-v0.1.4-cp312-cp312-win_amd64.zip",
+          "sha256": "7a12dd36aaf27cddb54fdf6241742315520edff02e54e8168928c219336c283b"
         }
       ]
     },
@@ -54,14 +54,14 @@
       "id": "source.telegram",
       "name": "Telegram Desktop",
       "description": "从 Telegram 账号、Bot 贴纸包链接或本地缓存分组导入贴纸，支持动图转换。（预览版）",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.2.0-rc.1",
-          "name": "OhMyMeme-extension-source.telegram-v0.2.0-cp312-cp312-win_amd64.zip",
-          "sha256": "1b7737db4521a7f4345137da2de3af0842259ad1ff0aff8b7a0704b86277ce8f"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-source.telegram-v0.2.1-cp312-cp312-win_amd64.zip",
+          "sha256": "10a6ce2e013fda6fec5880b09d0e77851e7d4de89066ae8ed418c2a2ae1046fc"
         }
       ]
     },
@@ -69,14 +69,14 @@
       "id": "source.wechat",
       "name": "微信",
       "description": "导入微信表情。（预览版）",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-source.wechat-v0.1.1-cp312-cp312-win_amd64.zip",
-          "sha256": "52336217993dbc5f9e2d79530b132950363ad363b0ee67bd6fc4c368f55ebeda"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-source.wechat-v0.1.2-cp312-cp312-win_amd64.zip",
+          "sha256": "8cec9bcb54abe453322486f944c50e789ec913891f1ff8907305029f78589ec4"
         }
       ]
     },
@@ -84,14 +84,14 @@
       "id": "sync.ftp",
       "name": "FTP / 显式 FTPS",
       "description": "通过 FTP 或显式 FTPS 同步图库。（预览版）",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "py3-none-any",
-          "ref": "v0.1.2-rc.1",
-          "name": "OhMyMeme-extension-sync.ftp-v0.1.2-py3-none-any.zip",
-          "sha256": "dc28661ccdec26d79031c3acec9d064c50acf9a9a5487fbcaffedc368840a910"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-sync.ftp-v0.1.3-py3-none-any.zip",
+          "sha256": "9487c3a7c3cacfb3fdf6fc631cbd7c8993eda31d83bae86c6939c98f6da78526"
         }
       ]
     },
@@ -99,14 +99,14 @@
       "id": "sync.r2",
       "name": "Cloudflare R2",
       "description": "通过 Cloudflare R2 同步图库。（预览版）",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.2-rc.1",
-          "name": "OhMyMeme-extension-sync.r2-v0.1.2-cp312-cp312-win_amd64.zip",
-          "sha256": "f97fcafbb87a69a5115dbc74ab3986274ff06aad840b6b63be67360e4cf0830a"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-sync.r2-v0.1.3-cp312-cp312-win_amd64.zip",
+          "sha256": "f5cad624c2a61fcf72f3fde63c5e8f208a6ddf0ee12e581d3323ec3a3029127a"
         }
       ]
     },
@@ -114,14 +114,14 @@
       "id": "sync.s3",
       "name": "S3 / OSS",
       "description": "通过 S3 兼容存储同步图库。（预览版）",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.2-rc.1",
-          "name": "OhMyMeme-extension-sync.s3-v0.1.2-cp312-cp312-win_amd64.zip",
-          "sha256": "6a70b754782635949b5ff3a91020bf53bd031b8a857eba2c18e2ae101435483f"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-sync.s3-v0.1.3-cp312-cp312-win_amd64.zip",
+          "sha256": "40362fbb9553099cfbe36e21d91b790bd9e386a352db55a68fd0d911ee1c8c6e"
         }
       ]
     },
@@ -129,14 +129,14 @@
       "id": "sync.webdav",
       "name": "WebDAV",
       "description": "通过 WebDAV 同步图库。（预览版）",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "py3-none-any",
-          "ref": "v0.1.2-rc.1",
-          "name": "OhMyMeme-extension-sync.webdav-v0.1.2-py3-none-any.zip",
-          "sha256": "147cc237b8b733a792e4418e93151db33918c77b81a960bbff5c418fb4787da0"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-sync.webdav-v0.1.3-py3-none-any.zip",
+          "sha256": "e871cc6513573af0b947b13690faa7f65b25acfb149bc7ef0d8a9ad37db11b4e"
         }
       ]
     },
@@ -144,14 +144,14 @@
       "id": "transport.lan",
       "name": "局域网互联",
       "description": "在局域网内连接设备并传输图库。（预览版）",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "engine": ">=3.0,<4",
       "assets": [
         {
           "tag": "cp312-cp312-win_amd64",
-          "ref": "v0.1.1-rc.1",
-          "name": "OhMyMeme-extension-transport.lan-v0.1.1-cp312-cp312-win_amd64.zip",
-          "sha256": "5c41c31fb488d028d3d02105abec8ec4cb28499fc12f603e4d2431241b39f620"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-transport.lan-v0.1.2-cp312-cp312-win_amd64.zip",
+          "sha256": "4d5ec0ad22ec2e5baa9c9190902f25ab2ce8b882ef9542d5a59f0d0a8286f4da"
         }
       ]
     },
@@ -159,14 +159,14 @@
       "id": "ai.assistant",
       "name": "AI 识图助手",
       "description": "为图库生成描述、OCR 和标签，并支持语义搜索与以图搜图。（预览版）",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "engine": ">=3.2,<4",
       "assets": [
         {
           "tag": "py3-none-any",
-          "ref": "v0.2.3-rc.1",
-          "name": "OhMyMeme-extension-ai.assistant-v0.2.3-py3-none-any.zip",
-          "sha256": "32f83a477b2d2aa7e913c66e3056d4ffd13d75bc7ee6d410fb14f4b17a511e93"
+          "ref": "v0.2.4-rc.1",
+          "name": "OhMyMeme-extension-ai.assistant-v0.2.4-py3-none-any.zip",
+          "sha256": "d7df8fe0a8ecd329c5f396ed19df473a3fba6e2fd5e4f01634c0d1dbf08943b7"
         }
       ]
     }

@@ -22,6 +22,10 @@ mise exec -- python plugins/tools/build.py checks qa --plugin source.qqnt --exec
 
 修改插件时先在本仓库提交并推送，再在主仓更新 `plugins` 引用。插件版本由包内 `plugin.json` 和 `pyproject.toml` 共同声明。[index.json](index.json) 仅记录可供客户端安装的版本，源码可以领先于它。发布时先核对 Release 附件及 `SHA256SUMS.txt`，再更新索引。参见[公开索引契约](https://github.com/OhMyMeme/OhMyMeme/blob/architecture-optimization/docs/plugin-repositories.md)。
 
+## 统一插件任务日志 `v0.2.4-rc.1`
+
+本次预览版统一接入 SDK3 任务生命周期日志。全部插件 action 都记录开始、完成、取消和失败状态，长任务额外记录关键阶段与数量。日志按任务关联，避免记录凭据、图片内容和原始远端响应。插件包和 SHA256SUMS.txt 位于 [Release v0.2.4-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.2.4-rc.1)。
+
 ## AI 识图助手 `v0.2.0-rc.2` 预览版
 
 在主窗口打开「更多 → 插件」，刷新官方仓库后安装。支持批量识图、OCR、描述和标签写回，提供自然语言搜索与以图搜图。远端文本与图片外发授权分开管理，默认关闭远端文本授权。需要宿主 API 3.2 或更新版本，当前仅提供 `py3-none-any` 预览包。真实模型服务、WebView2 界面、安装生命周期和发布制品运行验收尚未完成。
