@@ -159,14 +159,14 @@
       "id": "ai.assistant",
       "name": "AI 识图助手",
       "description": "为图库生成描述、OCR 和标签，并支持语义搜索与以图搜图。（预览版）",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "engine": ">=3.2,<4",
       "assets": [
         {
           "tag": "py3-none-any",
-          "ref": "v0.2.4-rc.1",
-          "name": "OhMyMeme-extension-ai.assistant-v0.2.4-py3-none-any.zip",
-          "sha256": "d7df8fe0a8ecd329c5f396ed19df473a3fba6e2fd5e4f01634c0d1dbf08943b7"
+          "ref": "v0.2.5-rc.1",
+          "name": "OhMyMeme-extension-ai.assistant-v0.2.5-py3-none-any.zip",
+          "sha256": "ef9a74917cc09d0f79a8176383a2589371ef1b935ccfb2665147c736fda79759"
         }
       ]
     }
