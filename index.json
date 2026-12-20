@@ -154,6 +154,21 @@
           "sha256": "5c41c31fb488d028d3d02105abec8ec4cb28499fc12f603e4d2431241b39f620"
         }
       ]
+    },
+    {
+      "id": "ai.assistant",
+      "name": "AI 识图助手",
+      "description": "为图库生成描述、OCR 和标签，并支持语义搜索与以图搜图。（预览版）",
+      "version": "0.2.0",
+      "engine": ">=3.2,<4",
+      "assets": [
+        {
+          "tag": "py3-none-any",
+          "ref": "v0.2.0-rc.2",
+          "name": "OhMyMeme-extension-ai.assistant-v0.2.0-py3-none-any.zip",
+          "sha256": "75ec5aa63c5556fd3e469c55ca17a503fdc103597e55f851bbb52aebfcf59fea"
+        }
+      ]
     }
   ]
 }

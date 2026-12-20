@@ -22,6 +22,10 @@ mise exec -- python plugins/tools/build.py checks qa --plugin source.qqnt --exec
 
 修改插件时先在本仓库提交并推送，再在主仓更新 `plugins` 引用。插件版本由包内 `plugin.json` 和 `pyproject.toml` 共同声明。[index.json](index.json) 仅记录可供客户端安装的版本，源码可以领先于它。发布时先核对 Release 附件及 `SHA256SUMS.txt`，再更新索引。参见[公开索引契约](https://github.com/OhMyMeme/OhMyMeme/blob/architecture-optimization/docs/plugin-repositories.md)。
 
+## AI 识图助手 `v0.2.0-rc.2` 预览版
+
+在主窗口打开「更多 → 插件」，刷新官方仓库后安装。支持批量识图、OCR、描述和标签写回，提供自然语言搜索与以图搜图。远端文本与图片外发授权分开管理，默认关闭远端文本授权。需要宿主 API 3.2 或更新版本，当前仅提供 `py3-none-any` 预览包。真实模型服务、WebView2 界面、安装生命周期和发布制品运行验收尚未完成。
+
 ## Telegram Desktop Windows x64 预览版 [v0.2.0-rc.1](https://github.com/OhMyMeme/OhMyMeme-Plugins/releases/tag/v0.2.0-rc.1)
 
 在「更多 → 插件」刷新官方仓库，单独升级 Telegram Desktop 至 0.2.0。支持账号、Bot 和本地缓存分组导入，详见[使用说明](source.telegram/README.md)。建议搭配支持分组导入的 OhMyMeme prerelease-0.8.3 或更新的兼容版本。WebM 转换需要手动选择 ffmpeg。
