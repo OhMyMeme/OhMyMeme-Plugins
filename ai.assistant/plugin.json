@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
   "id": "ai.assistant",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "display_name": "AI 识图助手",
   "engines": {
     "host_api": ">=3.2,<4"
