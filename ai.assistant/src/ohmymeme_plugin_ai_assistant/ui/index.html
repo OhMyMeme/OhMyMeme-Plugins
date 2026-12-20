@@ -14,15 +14,15 @@
 <div class="full"><label>API Base URL<input data-setting="base_url" data-type="string" data-default='"https://api.openai.com/v1"' autocomplete="url"></label></div>
 <div><label>请求超时（秒）<input data-setting="timeout_seconds" data-type="integer" data-default='45' type="number" min="5" max="300"></label></div>
 <div class="full">
-<label for="api_key">新 API Key</label>
+<label for="api_key">API Key</label>
 <input id="api_key" data-setting="api_key" data-type="secret" type="password" autocomplete="new-password" aria-describedby="secret-state-api_key">
-<div class="row" role="group" aria-label="API Key操作"><button type="button" data-secret-action="api_key" data-operation="keep" aria-pressed="true">保留当前</button><button type="button" data-secret-action="api_key" data-operation="set" aria-pressed="false">替换</button><button type="button" data-secret-action="api_key" data-operation="clear" aria-pressed="false">清除</button></div>
+<div class="row" role="group" aria-label="API Key操作"><button type="button" data-secret-clear="api_key" aria-pressed="false">清除已保存值</button></div>
 <small id="secret-state-api_key"></small></div>
 <div class="full"><label>视觉模型名称<input data-setting="model" data-type="string" data-default='"gpt-4o-mini"' autocomplete="off"></label></div>
 <div class="full">
-<label for="proxy_url">新代理地址</label>
+<label for="proxy_url">HTTP 代理地址</label>
 <input id="proxy_url" data-setting="proxy_url" data-type="secret" type="password" autocomplete="new-password" aria-describedby="secret-state-proxy_url">
-<div class="row" role="group" aria-label="HTTP 代理操作"><button type="button" data-secret-action="proxy_url" data-operation="keep" aria-pressed="true">保留当前</button><button type="button" data-secret-action="proxy_url" data-operation="set" aria-pressed="false">替换</button><button type="button" data-secret-action="proxy_url" data-operation="clear" aria-pressed="false">清除</button></div>
+<div class="row" role="group" aria-label="HTTP 代理操作"><button type="button" data-secret-clear="proxy_url" aria-pressed="false">清除已保存值</button></div>
 <small id="secret-state-proxy_url"></small></div></div></fieldset>
 <div class="stack"><p id="changed" role="alert"></p>
 <p class="note">拉取模型使用已保存的地址和凭据。请确认模型支持图片，连接测试仅检查接口。</p>

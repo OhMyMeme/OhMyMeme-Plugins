@@ -22,9 +22,9 @@ def test_ui():
     script = (UI / "index.js").read_text("utf8")
     assert "data.contribution?.id === 'batch' && data.contribution?.point === 'menu.item'" in script
     assert "batch-section" in script
-    assert 'data-secret-action="api_key"' in content.decode()
-    assert 'data-operation="set"' in content.decode()
-    assert 'data-operation="clear"' in content.decode()
+    assert 'data-secret-clear="api_key"' in content.decode()
+    assert '保留当前值' in script or '留空则保持当前值' in script
+    assert 'function secretOperation(key)' in script
     assert 'function secretOperation(key)' in script
     assert "function setTaskStatus(message)" in script
     assert "el('status').textContent = message" in script

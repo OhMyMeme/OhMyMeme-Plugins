@@ -113,35 +113,39 @@ setting('provider_preset').addEventListener('change', event => {
   }
 })
 
-// 读取密钥当前选中的持久化操作。
+// 空输入保持当前值，只有明确点击清除时才生成 clear。
 function secretOperation(key) {
-  return document.querySelector(`[data-secret-action="${key}"][aria-pressed="true"]`)?.dataset.operation || 'keep'
+  return document.querySelector(`[data-secret-clear="${key}"]`)?.getAttribute('aria-pressed') === 'true'
+    ? 'clear'
+    : setting(key).value.trim() ? 'set' : 'keep'
 }
 
-// 更新密钥操作、状态和输入值，保存的密钥始终不回显。
+// 更新密钥状态，保存的密钥始终不回显。
 function updateSecretField(key, operation = secretOperation(key)) {
   const input = setting(key)
-  input.required = operation === 'set'
-  if (operation !== 'set') input.value = ''
-  for (const button of document.querySelectorAll(`[data-secret-action="${key}"]`)) {
-    const selected = button.dataset.operation === operation
-    button.setAttribute('aria-pressed', String(selected))
-    button.classList.toggle('primary', selected)
-  }
+  const clear = document.querySelector(`[data-secret-clear="${key}"]`)
+  if (operation === 'clear') input.value = ''
+  clear.setAttribute('aria-pressed', String(operation === 'clear'))
+  clear.classList.toggle('primary', operation === 'clear')
   const configured = saved?.[key]?.configured
   el(`secret-state-${key}`).textContent = operation === 'set'
-    ? (configured ? '输入新值后替换当前密钥' : '输入新值后保存')
+    ? (configured ? '已输入新值，保存后替换当前值' : '保存后设置此值')
     : operation === 'clear'
-      ? (configured ? '保存后清除当前密钥' : '当前未配置密钥')
-      : (configured ? '已配置，保存时保留当前密钥' : '当前未配置密钥')
+      ? (configured ? '保存后清除当前值' : '当前没有已保存值')
+      : (configured ? '留空则保持当前值' : '当前没有已保存值，可直接输入')
   endpoint()
 }
 for (const key of secrets) {
-  for (const button of document.querySelectorAll(`[data-secret-action="${key}"]`)) button.addEventListener('click', () => {
+  const clear = document.querySelector(`[data-secret-clear="${key}"]`)
+  clear.addEventListener('click', () => {
     if (key === 'proxy_url') el('text_privacy_acknowledged').checked = false
-    updateSecretField(key, button.dataset.operation)
+    updateSecretField(key, 'clear')
   })
-  setting(key).addEventListener('input', () => updateSecretField(key, 'set'))
+  setting(key).addEventListener('input', () => {
+    clear.setAttribute('aria-pressed', 'false')
+    clear.classList.remove('primary')
+    updateSecretField(key)
+  })
 }
 
 // 仅展示宿主返回的密钥状态。
@@ -174,7 +178,7 @@ function patchSettings() {
   values.excluded_collection_ids = [...new Set(ids.map(Number))]
   for (const key of secrets) {
     const operation = secretOperation(key)
-    values[key] = operation === 'set' ? {operation, value: setting(key).value} : {operation}
+    values[key] = operation === 'set' ? {operation, value: setting(key).value.trim()} : {operation}
   }
   return values
 }
