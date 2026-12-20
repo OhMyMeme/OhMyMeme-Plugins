@@ -213,6 +213,20 @@ def test_batch(ctx, dispatch):
     assert dispatch("clear-cache") == dict(cleared=22)
 
 
+def test_batch_keeps_model_tags_per_image(ctx, dispatch, monkeypatch):
+    def analyze(settings, data, mime, messages, *, cancelled):
+        tag = "猫" if int(data) == 1 else "狗"
+        return '{"description":"不同内容","tags":["' + tag + '"]}'
+
+    monkeypatch.setattr(client, "analyze_image", analyze)
+    dispatch("analyze-batch", limit=2, force=True)
+    batch = next(items for items in ctx.patches if len(items) == 2)
+    assert [(item["meme_id"], item["add_tags"]) for item in batch] == [
+        (1, ["猫"]),
+        (2, ["狗"]),
+    ]
+
+
 def test_pagination_and_limit(ctx, dispatch):
     ctx.rows = [dict(ctx.rows[0], id=i, file_hash=f"{i:064x}") for i in range(1, 205)]
     assert dispatch("stats")["total"] == 204
