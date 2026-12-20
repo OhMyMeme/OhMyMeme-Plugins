@@ -501,7 +501,19 @@ def test_worker(tmp_path, monkeypatch):
         )
     )
     assert len(info["actions"]) == 9
+    notifications = []
+    worker.channel = type(
+        "Channel",
+        (),
+        {"notify": lambda self, method, params: notifications.append((method, params))},
+    )()
     result = worker.invoke(
         dict(task_id="test", action="stats", workspace=str(tmp_path))
     )
     assert result["error_code"] == "host_upgrade_required"
+    assert notifications[0] == (
+        "log", {"task_id": "test", "level": "info", "message": "读取统计 开始"}
+    )
+    assert notifications[-1] == (
+        "log", {"task_id": "test", "level": "info", "message": "读取统计 完成"}
+    )

@@ -4,7 +4,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
 
-from ohmymeme_plugin_sdk import apply_defaults, validate_value
+from ohmymeme_plugin_sdk import apply_defaults, logged_action, validate_value
 
 S3Config = namedtuple(
     "S3Config", "endpoint region bucket path addressing_style signature_version "
@@ -89,8 +89,8 @@ class Plugin:
     # 会话服务由 SDK2 固定 object-store 协议消费。
     def register(self, registrar):
         registrar.service("store", self.factory)
-        registrar.action("save-settings", self.save_settings)
-        registrar.action("test", self.test)
+        registrar.action("save-settings", logged_action("S3 设置", self.save_settings))
+        registrar.action("test", logged_action("S3 连接测试", self.test))
 
     # 配置和明文凭据只来自本插件 settings namespace。
     def factory(self, ctx, arguments):
@@ -110,7 +110,8 @@ class Plugin:
                                 if value["operation"] == "set" else {"operation"})
                     if set(value) != expected:
                         raise ValueError
-            return ctx.call("config@1", "patch", {"patch": arguments})
+            result = ctx.call("config@1", "patch", {"patch": arguments})
+            return result
         except Exception:
             raise SyncError("设置保存失败，请检查字段和密钥操作") from None
 

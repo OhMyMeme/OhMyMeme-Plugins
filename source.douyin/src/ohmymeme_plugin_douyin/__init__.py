@@ -12,7 +12,7 @@ from threading import RLock
 from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 from curl_cffi import requests
-from ohmymeme_plugin_sdk import TaskCancelled
+from ohmymeme_plugin_sdk import TaskCancelled, logged_action
 
 from .abogus import ABogus
 from .fetch import (
@@ -230,7 +230,7 @@ class DouyinProvider:
 
     def register(self, registrar):
         # 显式注册，不接受任意方法名分派。
-        registrar.action("import", self.run_import)
+        registrar.action("import", logged_action("抖音导入", self.run_import))
 
     def _update_dy(self, **kw):
         with self._lock:
@@ -238,6 +238,11 @@ class DouyinProvider:
             snapshot = dict(self._state)
         if self._context:
             self._context.report(snapshot)
+
+    def _task_log(self, level, message):
+        # 任务日志只写阶段和计数，不写 Cookie、图片内容或远端响应。
+        if self._context:
+            self._context.log(level, message)
 
     def get_douyin_progress(self):
         with self._lock:
@@ -361,7 +366,9 @@ class DouyinProvider:
             session = None
 
             try:
+                self._task_log("info", "抖音导入任务开始")
                 if self._check_cancel():
+                    self._task_log("info", "抖音导入任务已取消")
                     self._update_dy(status="cancelled", message="已取消")
                     return
                 self._update_dy(message="初始化 Session...")
@@ -369,6 +376,7 @@ class DouyinProvider:
 
                 self._update_dy(message="检查登录状态...")
                 if not _check_login(session):
+                    self._task_log("error", "抖音登录校验失败")
                     self._log.error("douyin import: 登录失败（Cookie 无效或已过期）")
                     self._update_dy(
                         status="error",
@@ -378,6 +386,7 @@ class DouyinProvider:
                     return
 
                 self._update_dy(message="获取表情列表...")
+                self._task_log("info", "正在获取表情列表")
                 stickers = self._fetch_sticker_list(session)
 
                 if self._check_cancel():
@@ -385,6 +394,7 @@ class DouyinProvider:
                     return
 
                 if stickers is None:
+                    self._task_log("error", "抖音表情列表请求被拒绝")
                     self._log.error("douyin import: 接口返回 403，签名验证失败")
                     self._update_dy(
                         status="error",
@@ -394,6 +404,7 @@ class DouyinProvider:
                     return
 
                 if not stickers:
+                    self._task_log("warning", "未获取到可导入的表情")
                     self._log.error("douyin import: 未获取到任何表情包")
                     self._update_dy(
                         status="error",
@@ -403,6 +414,7 @@ class DouyinProvider:
                     return
 
                 total = len(stickers)
+                self._task_log("info", "已获取 %d 个表情，开始下载" % total)
                 self._update_dy(
                     total=total, message=f"找到 {total} 个表情，开始下载..."
                 )
@@ -426,6 +438,7 @@ class DouyinProvider:
                     except TaskCancelled:
                         raise
                     except Exception:
+                        self._task_log("warning", "单个表情下载失败")
                         self._log.warning("download failed")
                         download_failed += 1
                         done = i + 1
@@ -441,6 +454,7 @@ class DouyinProvider:
                     return
 
                 self._update_dy(message="导入数据库...")
+                self._task_log("info", "下载阶段完成，开始导入图库")
 
                 if downloaded and import_callback:
                     result = import_callback(downloaded)
@@ -459,6 +473,11 @@ class DouyinProvider:
                         rejected=rejected,
                         download_failed=download_failed,
                     )
+                    self._task_log(
+                        "info",
+                        "抖音导入完成：成功 %d，跳过 %d，下载失败 %d"
+                        % (imported, rejected, download_failed),
+                    )
                 else:
                     msg = "下载完成（无有效数据）"
                     if download_failed:
@@ -469,11 +488,14 @@ class DouyinProvider:
                         message=msg,
                         download_failed=download_failed,
                     )
+                    self._task_log("info", "抖音任务完成：没有可导入文件")
 
             except TaskCancelled:
+                self._task_log("info", "抖音导入任务已取消")
                 self._update_dy(status="cancelled", message="已取消")
                 raise
             except Exception:
+                self._task_log("error", "抖音导入任务失败")
                 # 不回传 HTTP/Cookie 组件或异常原文，包含初始化失败路径。
                 self._update_dy(
                     status="error",

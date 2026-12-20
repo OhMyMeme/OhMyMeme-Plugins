@@ -12,7 +12,7 @@ import zipfile
 from contextlib import suppress
 from pathlib import Path
 
-from ohmymeme_plugin_sdk import TaskCancelled
+from ohmymeme_plugin_sdk import TaskCancelled, logged_action
 
 _QQ_FAVORITE_SUFFIX = "Android/data/com.tencent.mobileqq/Tencent/QQ_Favorite"
 _NON_VOLUME_ENTRIES = {"emulated", "emulated/0", "self"}
@@ -89,11 +89,13 @@ class MobileQQProvider:
 
     # 固定 SDK2 动作集合，不开放任意方法执行。
     def register(self, registrar):
-        registrar.action("inspect", self.inspect)
-        registrar.action("pick-tool", self.pick_tool)
-        registrar.action("save-settings", self.save_settings)
-        registrar.action("help", self.help)
-        registrar.action("export", self.run_export)
+        registrar.action("inspect", logged_action("QQ 手机版检查", self.inspect))
+        registrar.action("pick-tool", logged_action("QQ 手机版选择工具", self.pick_tool))
+        registrar.action(
+            "save-settings", logged_action("QQ 手机版设置", self.save_settings)
+        )
+        registrar.action("help", logged_action("QQ 手机版帮助", self.help))
+        registrar.action("export", logged_action("QQ 手机版导出", self.run_export))
 
     # 静态状态查询不运行 ADB，也不探测宿主 PATH。
     def inspect(self, context, arguments):
@@ -362,6 +364,7 @@ class MobileQQProvider:
     # ZIP 用途不变，目标路径仅来自本次保存对话框，不新增图库导入。
     def run_export(self, context, arguments):
         self._context = context
+        context.log("info", "QQ 手机版导出任务开始")
         adb = None
         started = False
         downloaded_root = None
@@ -380,6 +383,7 @@ class MobileQQProvider:
                 },
             ).get("grants", [])
             if not selected:
+                context.log("info", "QQ 手机版导出已取消：未选择保存位置")
                 return {"status": "cancelled", "message": "未选择保存位置"}
             output = Path(context.resolve_path(selected[0]["grant_id"], "write"))
             if (
@@ -391,7 +395,9 @@ class MobileQQProvider:
             status = self.inspect(context, {})
             if status["ready"]:
                 adb = status["path"]
+                context.log("info", "已使用已校验的 ADB 工具")
             elif context.settings.get("allow_download", False):
+                context.log("info", "开始准备 ADB 工具")
                 adb = self._download_tool(context)
                 downloaded_root = Path(context.workspace) / "tools"
             else:
@@ -419,6 +425,7 @@ class MobileQQProvider:
                 }
             )
             self._wait_device(context, adb)
+            context.log("info", "手机设备已就绪")
             remote = self._find_qq_favorite_dir(adb)
             if not remote:
                 raise ValueError(
@@ -435,6 +442,7 @@ class MobileQQProvider:
             )
             if self._run_adb(adb, ["pull", remote, str(pull)], timeout=120).returncode:
                 raise ValueError("adb_pull_failed: 请检查 USB 连接")
+            context.log("info", "手机缓存读取完成，开始打包")
             source = pull / "QQ_Favorite"
             if not source.is_dir():
                 source = pull
@@ -497,8 +505,10 @@ class MobileQQProvider:
                     "ADB 从插件声明的原上游来源下载，不代表正式发布验证"
                 )
             context.report(result)
+            context.log("info", "QQ 手机版导出完成，共 %d 个文件" % count)
             return result
         except TaskCancelled:
+            context.log("info", "QQ 手机版导出任务已取消")
             context.report({"status": "cancelled", "message": "正在取消并排空 ADB"})
             raise
         except Exception as error:
@@ -519,6 +529,7 @@ class MobileQQProvider:
                     "error": message,
                 }
             )
+            context.log("error", "QQ 手机版导出任务失败：%s" % code)
             raise
         finally:
             try:

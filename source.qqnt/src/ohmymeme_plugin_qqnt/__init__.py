@@ -23,7 +23,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from ohmymeme_plugin_sdk import TaskCancelled
+from ohmymeme_plugin_sdk import TaskCancelled, logged_action
 
 # QQNT 用户数据配置文件（默认路径）
 DEFAULT_INI_PATH = r"C:\Users\Public\Documents\Tencent\QQ\UserDataInfo.ini"
@@ -500,10 +500,10 @@ def get_default_output_dir(base, qq_number, nickname=""):
 class QQNTProvider:
     # 每个动作显式注册 SDK2，worker 不需要宿主类或邻包。
     def register(self, registrar):
-        registrar.action("inspect", self.inspect)
-        registrar.action("pick-path", self.pick_path)
-        registrar.action("import", self.run_import)
-        registrar.action("export", self.run_export)
+        registrar.action("inspect", logged_action("QQNT 检查", self.inspect))
+        registrar.action("pick-path", logged_action("QQNT 选择路径", self.pick_path))
+        registrar.action("import", logged_action("QQNT 导入", self.run_import))
+        registrar.action("export", logged_action("QQNT 导出", self.run_export))
 
     # 手选目录优先，检测、昵称、导入和导出使用同一默认目录。
     def _source(self, context):
@@ -610,9 +610,11 @@ class QQNTProvider:
 
     # 图库导入不接受最终输出目录，只使用任务工作区。
     def run_import(self, context, arguments):
+        context.log("info", "QQNT 导入任务开始")
         try:
             root = Path(context.workspace).resolve()
             result = self._extract(context, arguments, root / "qqnt")
+            context.log("info", "QQNT 文件提取完成，开始导入图库")
             result.pop("output_dir", None)
             ids, rejected = [], 0
             paths = sorted(
@@ -661,11 +663,17 @@ class QQNTProvider:
                 message="导入完成",
             )
             context.report(result)
+            context.log(
+                "info",
+                "QQNT 导入完成：成功 %d，跳过 %d" % (len(ids), rejected),
+            )
             return result
         except TaskCancelled:
+            context.log("info", "QQNT 导入任务已取消")
             context.report({"status": "cancelled", "message": "已取消"})
             raise
         except Exception as error:
+            context.log("error", "QQNT 导入任务失败")
             context.report(
                 {
                     "status": "error",
@@ -678,12 +686,20 @@ class QQNTProvider:
 
     # 导出路径仅来自本次原生对话框，写入前仍由提取器复核源目录边界。
     def run_export(self, context, arguments):
+        context.log("info", "QQNT 导出任务开始")
         try:
-            return self._export(context, arguments)
+            result = self._export(context, arguments)
+            if result.get("status") == "cancelled":
+                context.log("info", "QQNT 导出已取消：未选择导出位置")
+            else:
+                context.log("info", "QQNT 导出任务完成")
+            return result
         except TaskCancelled:
+            context.log("info", "QQNT 导出任务已取消")
             context.report({"status": "cancelled", "message": "已取消"})
             raise
         except Exception as error:
+            context.log("error", "QQNT 导出任务失败")
             context.report(
                 {
                     "status": "error",

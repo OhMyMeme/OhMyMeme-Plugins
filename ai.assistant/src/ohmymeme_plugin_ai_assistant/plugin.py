@@ -6,6 +6,7 @@ from ohmymeme_plugin_sdk import (
     LIBRARY_PATCH_METADATA,
     LIBRARY_QUERY,
     TaskCancelled,
+    logged_action,
 )
 
 from . import cache, client
@@ -433,20 +434,33 @@ class Assistant:
     # 事件投递只确认接收，分析由宿主的触发任务执行。
     def register(self, registrar):
         registrar.event("import.completed", lambda event: None)
-        registrar.action("save-settings", save_settings)
+        registrar.action("save-settings", logged_action("保存设置", save_settings))
         registrar.action(
-            "test-connection", lambda ctx, args: client.test_connection(ctx.settings)
+            "test-connection",
+            logged_action(
+                "测试连接", lambda ctx, args: client.test_connection(ctx.settings)
+            ),
         )
-        registrar.action("list-models", list_models)
-        registrar.action("stats", stats)
-        registrar.action("search-library", search_library)
+        registrar.action("list-models", logged_action("列出模型", list_models))
+        registrar.action("stats", logged_action("读取统计", stats))
+        registrar.action("search-library", logged_action("搜索图库", search_library))
         registrar.action(
-            "clear-cache", lambda ctx, args: dict(cleared=cache.clear_all(ctx))
+            "clear-cache",
+            logged_action(
+                "清理缓存", lambda ctx, args: dict(cleared=cache.clear_all(ctx))
+            ),
         )
         registrar.action(
-            "analyze-selection", lambda ctx, args: analyze(ctx, args, "selection")
+            "analyze-selection",
+            logged_action(
+                "分析选中图片", lambda ctx, args: analyze(ctx, args, "selection")
+            ),
         )
-        registrar.action("analyze-batch", lambda ctx, args: analyze(ctx, args, "batch"))
         registrar.action(
-            "analyze-imported", lambda ctx, args: analyze(ctx, args, "import")
+            "analyze-batch",
+            logged_action("批量分析图片", lambda ctx, args: analyze(ctx, args, "batch")),
+        )
+        registrar.action(
+            "analyze-imported",
+            logged_action("分析新导入图片", lambda ctx, args: analyze(ctx, args, "import")),
         )

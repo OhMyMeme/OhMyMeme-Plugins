@@ -514,7 +514,12 @@ def test_real_worker_context_and_registrar_import_protocol(tmp_path):
     assert envelope["method"] == "import_batch"
     assert all(not Path(item["path"]).is_absolute()
                for item in envelope["arguments"]["items"])
-    assert channel.notify.call_args.args[1]["value"]["status"] == "done"
+    progress = [
+        call.args[1]["value"]
+        for call in channel.notify.call_args_list
+        if call.args[0] == "progress"
+    ]
+    assert progress[-1]["status"] == "done"
 
 
 @pytest.mark.parametrize("payload", [[], {"nickname": 123}, "invalid-json"])

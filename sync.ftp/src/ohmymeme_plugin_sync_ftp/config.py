@@ -3,7 +3,7 @@ from collections import namedtuple
 from functools import wraps
 from pathlib import Path
 
-from ohmymeme_plugin_sdk import apply_defaults, validate_value
+from ohmymeme_plugin_sdk import apply_defaults, logged_action, validate_value
 
 FtpConfig = namedtuple("FtpConfig", "host port user path tls tls_ca tls_protect_data",
                        defaults=("", 21, "", "/", False, "", True))
@@ -73,8 +73,8 @@ class Plugin:
     # SDK2 固定服务和动作声明，不向宿主动态注入 provider 专属 API。
     def register(self, registrar):
         registrar.service("store", self.factory)
-        registrar.action("save-settings", self.save_settings)
-        registrar.action("test", self.test)
+        registrar.action("save-settings", logged_action("FTP 设置", self.save_settings))
+        registrar.action("test", logged_action("FTP 连接测试", self.test))
 
     # 连接选项目前只能为空对象，所有配置来自插件自己的 namespace。
     def factory(self, ctx, arguments):
@@ -94,7 +94,8 @@ class Plugin:
                                 if value["operation"] == "set" else {"operation"})
                     if set(value) != expected:
                         raise ValueError
-            return ctx.call("config@1", "patch", {"patch": arguments})
+            result = ctx.call("config@1", "patch", {"patch": arguments})
+            return result
         except Exception:
             raise SyncError("设置保存失败，请检查字段和密钥操作") from None
 

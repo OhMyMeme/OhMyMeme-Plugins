@@ -4,7 +4,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
 
-from ohmymeme_plugin_sdk import apply_defaults, validate_value
+from ohmymeme_plugin_sdk import apply_defaults, logged_action, validate_value
 
 WebDAVConfig = namedtuple("WebDAVConfig", "url user path timeout ca_file",
                           defaults=("", "", "", 30, ""))
@@ -82,8 +82,10 @@ class Plugin:
     # 保存和测试是插件动作，传输方法只经固定服务协议调用。
     def register(self, registrar):
         registrar.service("store", self.factory)
-        registrar.action("save-settings", self.save_settings)
-        registrar.action("test", self.test)
+        registrar.action(
+            "save-settings", logged_action("WebDAV 设置", self.save_settings)
+        )
+        registrar.action("test", logged_action("WebDAV 连接测试", self.test))
 
     # 参数不承载配置或任意执行指令。
     def factory(self, ctx, arguments):
@@ -103,7 +105,8 @@ class Plugin:
                                 if value["operation"] == "set" else {"operation"})
                     if set(value) != expected:
                         raise ValueError
-            return ctx.call("config@1", "patch", {"patch": arguments})
+            result = ctx.call("config@1", "patch", {"patch": arguments})
+            return result
         except Exception:
             raise SyncError("设置保存失败，请检查字段和密钥操作") from None
 

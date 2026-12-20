@@ -4,7 +4,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
 
-from ohmymeme_plugin_sdk import apply_defaults, validate_value
+from ohmymeme_plugin_sdk import apply_defaults, logged_action, validate_value
 
 R2Config = namedtuple(
     "R2Config", "account_id bucket path endpoint region addressing_style "
@@ -93,8 +93,8 @@ class Plugin:
     # 服务 ID 不依赖宿主同步类型表。
     def register(self, registrar):
         registrar.service("store", self.factory)
-        registrar.action("save-settings", self.save_settings)
-        registrar.action("test", self.test)
+        registrar.action("save-settings", logged_action("R2 设置", self.save_settings))
+        registrar.action("test", logged_action("R2 连接测试", self.test))
 
     # 只读取 ctx.settings，不接受宿主完整 Config。
     def factory(self, ctx, arguments):
@@ -114,7 +114,8 @@ class Plugin:
                                 if value["operation"] == "set" else {"operation"})
                     if set(value) != expected:
                         raise ValueError
-            return ctx.call("config@1", "patch", {"patch": arguments})
+            result = ctx.call("config@1", "patch", {"patch": arguments})
+            return result
         except Exception:
             raise SyncError("设置保存失败，请检查字段和密钥操作") from None
 

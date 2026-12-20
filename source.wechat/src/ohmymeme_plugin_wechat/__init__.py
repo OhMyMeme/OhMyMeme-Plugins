@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from threading import RLock
 
-from ohmymeme_plugin_sdk import TaskCancelled
+from ohmymeme_plugin_sdk import TaskCancelled, logged_action
 
 from .fetch import (
     FetchError,
@@ -881,12 +881,12 @@ class WeChatProvider:
 
     def register(self, registrar):
         # 入口动作与描述符严格一致。
-        registrar.action("inspect", self.inspect)
-        registrar.action("pick-path", self.pick_path)
-        registrar.action("pick-tool", self.pick_tool)
-        registrar.action("save-settings", self.save_settings)
-        registrar.action("scan", self.run_scan)
-        registrar.action("import", self.run_import)
+        registrar.action("inspect", logged_action("微信检查", self.inspect))
+        registrar.action("pick-path", logged_action("微信选择路径", self.pick_path))
+        registrar.action("pick-tool", logged_action("微信选择工具", self.pick_tool))
+        registrar.action("save-settings", logged_action("微信设置", self.save_settings))
+        registrar.action("scan", logged_action("微信扫描", self.run_scan))
+        registrar.action("import", logged_action("微信导入", self.run_import))
 
     def _update_wechat(self, **kw):
         # Redact before retaining or emitting any worker output.
@@ -895,6 +895,11 @@ class WeChatProvider:
             snapshot = dict(self._state)
         if self._context:
             self._context.report(snapshot)
+
+    def _task_log(self, level, message):
+        # 任务日志只记录阶段和结果，不记录密钥、图片内容或原始响应。
+        if self._context:
+            self._context.log(level, message)
 
     def get_progress(self):
         # Return a snapshot of this instance only.
@@ -979,10 +984,12 @@ class WeChatProvider:
 
     def run_scan(self, context, arguments):
         # 扫描也可能启动原生 helper，必须作为可取消任务执行。
+        context.log("info", "微信扫描任务开始")
         return self._run(context, arguments, False)
 
     def run_import(self, context, arguments):
         # helper 与 HTTP 完全排空后才允许执行器回收 workspace。
+        context.log("info", "微信导入任务开始")
         return self._run(context, arguments, True)
 
     def _run(self, context, arguments, download):
@@ -991,6 +998,7 @@ class WeChatProvider:
         self._context = context
         try:
             self._reset_state()
+            self._task_log("info", "正在检查微信环境")
             _wechat_worker(
                 self,
                 context.resolve_path(context.settings.get("user_root", ""), "read"),
@@ -998,7 +1006,17 @@ class WeChatProvider:
                 arguments.get("account_path", ""),
             )
             context.check_cancelled()
+            if self.get_progress().get("status") == "error":
+                self._task_log("error", "微信任务失败")
+            else:
+                self._task_log("info", "微信任务完成")
             return self.get_progress()
+        except TaskCancelled:
+            self._task_log("info", "微信任务已取消")
+            raise
+        except Exception:
+            self._task_log("error", "微信任务失败")
+            raise
         finally:
             self._context = None
 

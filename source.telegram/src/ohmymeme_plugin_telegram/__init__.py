@@ -13,7 +13,7 @@ from copy import deepcopy
 from pathlib import Path
 from threading import RLock
 
-from ohmymeme_plugin_sdk import TaskCancelled
+from ohmymeme_plugin_sdk import TaskCancelled, logged_action
 from ohmymeme_plugin_sdk.rpc import RpcError
 
 from . import account, media, online
@@ -335,29 +335,54 @@ def dedup_static_against_animated(webp_paths, threshold=0.02, check_cancelled=No
 class TelegramProvider:
     def register(self, registrar):
         # 只注册描述符声明的通用动作，不提供固定宿主 Bridge。
-        registrar.action("inspect", self.inspect)
-        registrar.action("pick-path", self.pick_path)
-        registrar.action("pick-tool", self.pick_tool)
-        registrar.action("save-settings", self.save_settings)
-        registrar.action("preview-packs", self.preview_packs)
-        registrar.action("import-packs", self.import_packs)
-        registrar.action("account-status", self.account_status)
-        registrar.action("account-send-code", self.account_send_code)
-        registrar.action("account-sign-in", self.account_sign_in)
-        registrar.action("account-logout", self.account_logout)
-        registrar.action("account-list-packs", self.account_list_packs)
-        registrar.action("account-import-packs", self.account_import_packs)
-        registrar.action("import", self.run_import)
+        registrar.action("inspect", logged_action("Telegram 检查", self.inspect))
+        registrar.action("pick-path", logged_action("Telegram 选择路径", self.pick_path))
+        registrar.action("pick-tool", logged_action("Telegram 选择工具", self.pick_tool))
+        registrar.action(
+            "save-settings", logged_action("Telegram 设置", self.save_settings)
+        )
+        registrar.action(
+            "preview-packs", logged_action("Telegram 预览", self.preview_packs)
+        )
+        registrar.action(
+            "import-packs", logged_action("Telegram 贴纸包导入", self.import_packs)
+        )
+        registrar.action(
+            "account-status", logged_action("Telegram 账号状态", self.account_status)
+        )
+        registrar.action(
+            "account-send-code", logged_action("Telegram 验证码", self.account_send_code)
+        )
+        registrar.action(
+            "account-sign-in", logged_action("Telegram 登录", self.account_sign_in)
+        )
+        registrar.action(
+            "account-logout", logged_action("Telegram 登出", self.account_logout)
+        )
+        registrar.action(
+            "account-list-packs",
+            logged_action("Telegram 账号贴纸包列表", self.account_list_packs),
+        )
+        registrar.action(
+            "account-import-packs",
+            logged_action("Telegram 账号贴纸包导入", self.account_import_packs),
+        )
+        registrar.action("import", logged_action("Telegram 本地导入", self.run_import))
 
     def preview_packs(self, context, arguments):
         # 预览只返回展示字段和稳定错误码，下载凭据留在任务内。
+        context.log("info", "Telegram 贴纸包预览开始")
         try:
-            return {**online.preview(context, arguments["text"]), "error_code": ""}
+            result = {**online.preview(context, arguments["text"]), "error_code": ""}
+            context.log("info", "Telegram 贴纸包预览完成")
+            return result
         except online.BotError as exc:
+            context.log("error", "Telegram 贴纸包预览失败：%s" % exc.code)
             return {"packs": [], "invalid_lines": [], "errors": [], "error_code": exc.code}
 
     def import_packs(self, context, arguments):
         # 复用统一分组导入主链，保持 Bot 模式默认客户端。
+        context.log("info", "Telegram 贴纸包导入任务开始")
         return self._run_import_packs(context, arguments, use_account=False)
 
     def account_status(self, context, arguments):
@@ -366,10 +391,12 @@ class TelegramProvider:
 
     def account_send_code(self, context, arguments):
         # 通过 Telethon 发起验证码请求，并加密保存待验会话。
+        context.log("info", "Telegram 验证码请求开始")
         return account.send_code(context, arguments["phone"])
 
     def account_sign_in(self, context, arguments):
         # 提交验证码或两步验证密码，成功后仅持久化加密会话。
+        context.log("info", "Telegram 登录验证开始")
         return account.sign_in(
             context,
             code=arguments.get("code", ""),
@@ -378,6 +405,7 @@ class TelegramProvider:
 
     def account_logout(self, context, arguments):
         # 尽力远端登出并清除受保护存储中的会话与待验状态。
+        context.log("info", "Telegram 登出开始")
         return account.logout(context)
 
     def account_list_packs(self, context, arguments):
@@ -390,6 +418,7 @@ class TelegramProvider:
 
     def account_import_packs(self, context, arguments):
         # 账号直连导入，复用与 import-packs 一致的分组令牌和失败重试流程。
+        context.log("info", "Telegram 账号贴纸包导入任务开始")
         return self._run_import_packs(context, arguments, use_account=True)
 
     def _run_import_packs(self, context, arguments, *, use_account):
@@ -426,6 +455,7 @@ class TelegramProvider:
         self._context = context
         try:
             self._reset_state()
+            context.log("info", "正在获取 Telegram 贴纸包并准备媒体")
             if use_account:
                 with account.AccountClient.from_context(context) as client:
                     result = online.import_packs(
@@ -442,14 +472,17 @@ class TelegramProvider:
                 if name not in arguments["names"]:
                     reserved = dict.fromkeys([*entry.get("allocated", []), *allocated])
                     result["retry"][name] = {**entry, "allocated": list(reserved)}
+            context.log("info", "Telegram 贴纸包导入完成")
             return {**result, "batch": batch, "error_code": ""}
         except media.MediaError as exc:
             # 解码器已执行 kill 和有界等待。保留句柄，下一次准入前再尝试回收。
             self._media_failure(exc, online_context=context)
+            context.log("error", "Telegram 媒体处理失败：%s" % exc.code)
             raise
         except online.BotError as exc:
             if use_account:
                 account.clear_session_if_revoked(context, exc)
+            context.log("error", "Telegram 贴纸包导入失败：%s" % exc.code)
             return {"packs": [], "totals": {}, "batch": batch, "retry": retry or {}, "error_code": exc.code}
         finally:
             self._context = None
@@ -931,11 +964,13 @@ class TelegramProvider:
 
     def run_import(self, context, arguments):
         # 宿主拥有任务生命周期；本回调直到转换进程排空才返回。
+        context.log("info", "Telegram 本地缓存导入任务开始")
         context.check_cancelled()
         self._context = context
         try:
             self._reset_state()
             if not context.supports("library.import@1/import_grouped_batch"):
+                context.log("error", "宿主不支持 Telegram 分组导入")
                 self._update_tg(status="error", error_code="grouped_import_unsupported",
                                 error="请升级宿主以支持分组导入")
                 return self.get_tg_progress()
@@ -950,10 +985,15 @@ class TelegramProvider:
             if self._processes:
                 raise TelegramError("process_not_drained", "FFmpeg 尚未退出，不能完成任务")
             context.check_cancelled()
+            context.log("info", "Telegram 本地缓存导入完成")
             return self.get_tg_progress()
         except TaskCancelled:
+            context.log("info", "Telegram 本地缓存导入任务已取消")
             if self._state["status"] != "cancelled":
                 self._update_tg(status="cancelled", message="已取消")
+            raise
+        except Exception:
+            context.log("error", "Telegram 本地缓存导入任务失败")
             raise
         finally:
             self._context = None
