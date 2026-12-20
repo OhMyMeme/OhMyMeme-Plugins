@@ -713,10 +713,10 @@
     {
       "id": "settings",
       "point": "settings.section",
-      "label": "AI 识图助手",
+        "label": "AI 识图设置",
       "view": {
         "kind": "iframe",
-        "entry": "src/ohmymeme_plugin_ai_assistant/ui/settings.html",
+        "entry": "src/ohmymeme_plugin_ai_assistant/ui/index.html",
         "assets_root": "src/ohmymeme_plugin_ai_assistant/ui"
       },
       "actions": [
@@ -728,10 +728,10 @@
     {
       "id": "batch",
       "point": "menu.item",
-      "label": "AI 识图助手",
+        "label": "批量识图与管理",
       "view": {
         "kind": "iframe",
-        "entry": "src/ohmymeme_plugin_ai_assistant/ui/batch.html",
+        "entry": "src/ohmymeme_plugin_ai_assistant/ui/index.html",
         "assets_root": "src/ohmymeme_plugin_ai_assistant/ui"
       },
       "actions": [
