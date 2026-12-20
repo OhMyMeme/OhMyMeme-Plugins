@@ -111,6 +111,7 @@ def _rows(ctx, ids=None, scope="all"):
 def stats(ctx, args):
     result = dict(total=0, missing_description=0, untagged=0, cached=0, error_code="")
     if not ctx.supports(LIBRARY_QUERY):
+        ctx.log("warning", "统计图库失败：宿主能力不足")
         return dict(result, error_code="host_upgrade_required")
     sig = cache.cache_signature(ctx.settings)
     buckets = {}
@@ -119,6 +120,16 @@ def stats(ctx, args):
         result["missing_description"] += not (row.get("description") or "").strip()
         result["untagged"] += not row.get("tags")
         result["cached"] += cache.has_cached(ctx, row["file_hash"], sig, buckets)
+    ctx.log(
+        "info",
+        "统计完成：总数 %d，缺少描述 %d，未标记 %d，缓存命中 %d"
+        % (
+            result["total"],
+            result["missing_description"],
+            result["untagged"],
+            result["cached"],
+        ),
+    )
     return result
 
 
@@ -198,6 +209,7 @@ def search_library(ctx, args):
     if not ctx.supports(LIBRARY_QUERY) or (
         image_id and not ctx.supports(LIBRARY_EXPORT_PREVIEW)
     ):
+        ctx.log("warning", "搜索失败：宿主能力不足")
         return dict(result, error_code="host_upgrade_required")
     ctx.check_cancelled()
     try:
@@ -256,6 +268,7 @@ def search_library(ctx, args):
             }
             result["hits"] = [hit for hit in result["hits"] if hit["id"] in eligible]
         ctx.check_cancelled()
+        ctx.log("info", "搜索完成：返回 %d 个候选" % len(result["hits"]))
         return result
     except TaskCancelled:
         raise
@@ -273,8 +286,10 @@ def search_library(ctx, args):
             and code == f"http_{exc.status}"
         ):
             code = "inference_failed"
+        ctx.log("warning", "搜索失败：%s" % code)
         return dict(result, hits=[], error_code=code)
     except Exception:
+        ctx.log("error", "搜索失败：未知错误")
         return dict(result, hits=[], error_code="search_failed")
 
 
@@ -346,6 +361,7 @@ def analyze(ctx, args, kind):
     ids = None
     if kind == "import":
         if settings.get("auto_on_import") is not True:
+            ctx.log("info", "自动识别已跳过：未启用导入触发")
             return summary
         payload = args.get("event", {}).get("payload")
         raw = payload.get("imported_ids") if isinstance(payload, dict) else None
@@ -355,6 +371,7 @@ def analyze(ctx, args, kind):
             else []
         )
         if not ids:
+            ctx.log("info", "自动识别已跳过：没有新增图片")
             return summary
     elif kind == "selection":
         ids = args["meme_ids"]
@@ -364,10 +381,12 @@ def analyze(ctx, args, kind):
         ctx.supports(key)
         for key in (LIBRARY_QUERY, LIBRARY_EXPORT_PREVIEW, LIBRARY_PATCH_METADATA)
     ):
+        ctx.log("warning", "识别失败：宿主能力不足")
         return dict(summary, error_code="host_upgrade_required")
     try:
         check_inference(settings)
     except ValueError as exc:
+        ctx.log("warning", "识别失败：%s" % exc)
         return dict(summary, error_code=str(exc))
     sig = cache.cache_signature(settings)
     force = args.get("force", kind == "selection")
@@ -393,8 +412,18 @@ def analyze(ctx, args, kind):
             break
     summary["processed"] = summary["skipped"]
     total = len(selected) + summary["processed"]
+    batch_count = (len(selected) + 9) // 10
+    ctx.log(
+        "info",
+        "识别目标准备完成：待处理 %d，已跳过 %d，总数 %d"
+        % (len(selected), summary["skipped"], total),
+    )
     with ThreadPoolExecutor(max_workers=settings.get("concurrency", 2)) as pool:
-        for rows in batched(selected, 10):
+        for batch_index, rows in enumerate(batched(selected, 10), 1):
+            ctx.log(
+                "info",
+                "开始处理批次 %d/%d：%d 张" % (batch_index, batch_count, len(rows)),
+            )
             entries = _batch(ctx, pool, rows, summary)
             summary["processed"] += len(rows)
             progress = {
@@ -414,6 +443,16 @@ def analyze(ctx, args, kind):
                     summary["error_code"] = "cache_write_failed"
             finally:
                 ctx.report(progress)
+            ctx.log(
+                "info",
+                "批次处理完成：已处理 %d，更新 %d，跳过 %d，失败 %d"
+                % (
+                    summary["processed"],
+                    summary["updated"],
+                    summary["skipped"],
+                    summary["failed"],
+                ),
+            )
     if kind != "import" and summary["updated"] and ctx.supports("notify@1"):
         try:
             ctx.call(
