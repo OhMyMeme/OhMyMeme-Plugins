@@ -1,5 +1,5 @@
 const el = id => document.getElementById(id)
-const setting = key => document.querySelector(`#config [data-setting="${key}"]`)
+const setting = key => document.querySelector(`[data-setting="${key}"]`)
 const pending = new Map()
 let sequence = 0
 
@@ -55,7 +55,7 @@ function connect(init, update) {
     if (event.source !== parent || !data || typeof data !== 'object') return
     if (data.sdk === 3 && data.type === 'init' && !initialized) {
       initialized = true
-      const batchMode = data.contribution?.id === 'batch'
+      const batchMode = data.contribution?.id === 'batch' && data.contribution?.point === 'menu.item'
       el('config').hidden = batchMode
       el('batch-section').hidden = !batchMode
       document.querySelector('.task').hidden = !batchMode
@@ -92,11 +92,11 @@ let saved, settingsBusy = false
 function endpoint() {
   const url = setting('base_url').value
   const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url)
-  const proxyOp = document.querySelector('[data-secret-op="proxy_url"]').value
+  const proxyOp = secretOperation('proxy_url')
   const proxy = proxyOp === 'set' || (proxyOp === 'keep' && saved?.proxy_url?.configured)
   el('privacy').hidden = local && !proxy
   el('privacy_acknowledged').hidden = local
-  el('changed').hidden = !saved?.api_key?.configured || url === saved.base_url || document.querySelector('[data-secret-op="api_key"]').value !== 'keep'
+  el('changed').hidden = !saved?.api_key?.configured || url === saved.base_url || secretOperation('api_key') !== 'keep'
 }
 setting('base_url').addEventListener('input', () => {
   el('privacy_acknowledged').checked = false
@@ -113,20 +113,35 @@ setting('provider_preset').addEventListener('change', event => {
   }
 })
 
-// 切换密钥操作时清空新值并保持旧密钥不回显。
-function updateSecretField(key) {
+// 读取密钥当前选中的持久化操作。
+function secretOperation(key) {
+  return document.querySelector(`[data-secret-action="${key}"][aria-pressed="true"]`)?.dataset.operation || 'keep'
+}
+
+// 更新密钥操作、状态和输入值，保存的密钥始终不回显。
+function updateSecretField(key, operation = secretOperation(key)) {
   const input = setting(key)
-  const operation = document.querySelector(`[data-secret-op="${key}"]`).value
-  input.disabled = operation !== 'set'
   input.required = operation === 'set'
   if (operation !== 'set') input.value = ''
+  for (const button of document.querySelectorAll(`[data-secret-action="${key}"]`)) {
+    const selected = button.dataset.operation === operation
+    button.setAttribute('aria-pressed', String(selected))
+    button.classList.toggle('primary', selected)
+  }
+  const configured = saved?.[key]?.configured
+  el(`secret-state-${key}`).textContent = operation === 'set'
+    ? (configured ? '输入新值后替换当前密钥' : '输入新值后保存')
+    : operation === 'clear'
+      ? (configured ? '保存后清除当前密钥' : '当前未配置密钥')
+      : (configured ? '已配置，保存时保留当前密钥' : '当前未配置密钥')
   endpoint()
 }
 for (const key of secrets) {
-  document.querySelector(`[data-secret-op="${key}"]`).addEventListener('change', () => {
+  for (const button of document.querySelectorAll(`[data-secret-action="${key}"]`)) button.addEventListener('click', () => {
     if (key === 'proxy_url') el('text_privacy_acknowledged').checked = false
-    updateSecretField(key)
+    updateSecretField(key, button.dataset.operation)
   })
+  setting(key).addEventListener('input', () => updateSecretField(key, 'set'))
 }
 
 // 仅展示宿主返回的密钥状态。
@@ -139,9 +154,7 @@ function fill(values) {
     else input.value = Array.isArray(value) ? value.join(', ') : value ?? ''
   }
   for (const key of secrets) {
-    el(`secret-state-${key}`).textContent = values[key]?.configured ? '已配置' : '未配置'
-    document.querySelector(`[data-secret-op="${key}"]`).value = 'keep'
-    updateSecretField(key)
+    updateSecretField(key, 'keep')
   }
   endpoint()
 }
@@ -160,7 +173,7 @@ function patchSettings() {
   }
   values.excluded_collection_ids = [...new Set(ids.map(Number))]
   for (const key of secrets) {
-    const operation = document.querySelector(`[data-secret-op="${key}"]`).value
+    const operation = secretOperation(key)
     values[key] = operation === 'set' ? {operation, value: setting(key).value} : {operation}
   }
   return values
@@ -337,10 +350,11 @@ function snapshot(data) {
 
 // 显式重试只提交失败 ID。
 async function start(retry) {
-  if (active || starting || submitting || (!retry && !el('limit').reportValidity())) return
+  const limit = setting('batch_limit')
+  if (active || starting || submitting || (!retry && !limit.reportValidity())) return
   submitting = true
   retrying = new Set(retry ? failuresList.slice(0, 200).map(item => item.meme_id) : [])
-  const args = retry ? {retry_ids: [...retrying], force: true} : {scope: el('scope').value, limit: el('limit').valueAsNumber, force: el('force').checked}
+  const args = retry ? {retry_ids: [...retrying], force: true} : {scope: el('scope').value, limit: limit.valueAsNumber, force: el('force').checked}
   render()
   setTaskStatus('正在请求启动…')
   try {
@@ -384,7 +398,7 @@ el('erase').addEventListener('click', async () => {
 })
 connect(data => {
   fill(data.settings)
-  setting('limit').value = data.settings.batch_limit
+  setting('batch_limit').value = data.settings.batch_limit
   const mode = {if_empty: '仅补空描述', append: '追加描述', replace: '覆盖原描述'}
   el('policy').textContent = `${data.settings.model} · ${mode[data.settings.write_mode]}，标签合并添加。`
   snapshot(data)

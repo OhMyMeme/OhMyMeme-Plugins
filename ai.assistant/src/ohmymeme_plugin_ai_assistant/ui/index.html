@@ -13,13 +13,17 @@
 <fieldset id="config" disabled><section aria-labelledby="settings-section"><h2 id="settings-section">模型连接</h2><fieldset class="group"><legend>连接参数</legend><div class="grid"><label>服务商预设<select data-setting="provider_preset" data-type="string" data-default='"openai"'><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option><option value="qwen">通义千问</option><option value="ollama">Ollama</option><option value="lmstudio">LM Studio</option><option value="custom">自定义</option></select></label>
 <div class="full"><label>API Base URL<input data-setting="base_url" data-type="string" data-default='"https://api.openai.com/v1"' autocomplete="url"></label></div>
 <div><label>请求超时（秒）<input data-setting="timeout_seconds" data-type="integer" data-default='45' type="number" min="5" max="300"></label></div>
-<div><label>API Key<select data-secret-op="api_key" aria-describedby="secret-state-api_key"><option value="keep">保持不变</option><option value="set">设置新值</option><option value="clear">清除</option></select></label>
+<div class="full">
+<label for="api_key">新 API Key</label>
+<input id="api_key" data-setting="api_key" data-type="secret" type="password" autocomplete="new-password" aria-describedby="secret-state-api_key">
+<div class="row" role="group" aria-label="API Key操作"><button type="button" data-secret-action="api_key" data-operation="keep" aria-pressed="true">保留当前</button><button type="button" data-secret-action="api_key" data-operation="set" aria-pressed="false">替换</button><button type="button" data-secret-action="api_key" data-operation="clear" aria-pressed="false">清除</button></div>
 <small id="secret-state-api_key"></small></div>
-<label>新 API Key<input data-setting="api_key" data-type="secret" type="password" autocomplete="new-password" disabled></label>
 <div class="full"><label>视觉模型名称<input data-setting="model" data-type="string" data-default='"gpt-4o-mini"' autocomplete="off"></label></div>
-<div><label>HTTP 代理<select data-secret-op="proxy_url" aria-describedby="secret-state-proxy_url"><option value="keep">保持不变</option><option value="set">设置新值</option><option value="clear">清除</option></select></label>
-<small id="secret-state-proxy_url"></small></div>
-<label>新代理地址<input data-setting="proxy_url" data-type="secret" type="password" autocomplete="new-password" disabled></label></div></fieldset>
+<div class="full">
+<label for="proxy_url">新代理地址</label>
+<input id="proxy_url" data-setting="proxy_url" data-type="secret" type="password" autocomplete="new-password" aria-describedby="secret-state-proxy_url">
+<div class="row" role="group" aria-label="HTTP 代理操作"><button type="button" data-secret-action="proxy_url" data-operation="keep" aria-pressed="true">保留当前</button><button type="button" data-secret-action="proxy_url" data-operation="set" aria-pressed="false">替换</button><button type="button" data-secret-action="proxy_url" data-operation="clear" aria-pressed="false">清除</button></div>
+<small id="secret-state-proxy_url"></small></div></div></fieldset>
 <div class="stack"><p id="changed" role="alert"></p>
 <p class="note">拉取模型使用已保存的地址和凭据。请确认模型支持图片，连接测试仅检查接口。</p>
 <div><h3>可用模型</h3><ul id="models" aria-label="可用模型"></ul></div></div></section>
@@ -30,8 +34,7 @@
 <div class="full"><label>补充提示词<input data-setting="custom_prompt" data-type="string" data-default='""'></label></div>
 <div><label>预览图最大边长（像素）<input data-setting="image_max_edge" data-type="integer" data-default='768' type="number" min="256" max="1024"></label></div>
 <label class="check full"><input data-setting="animated_grid" data-type="boolean" data-default='true' type="checkbox">动图使用 2×2 关键帧拼图</label>
-<div><label>并发请求数<input data-setting="concurrency" data-type="integer" data-default='2' type="number" min="1" max="6"></label></div>
-<div><label>单次批量上限<input data-setting="batch_limit" data-type="integer" data-default='100' type="number" min="1" max="2000"></label></div></div></fieldset></section>
+<div><label>并发请求数<input data-setting="concurrency" data-type="integer" data-default='2' type="number" min="1" max="6"></label></div></div></fieldset></section>
 <section aria-labelledby="automation-section"><h2 id="automation-section">自动化与隐私</h2><fieldset class="group"><legend>自动化</legend><div class="grid"><label class="check full"><input data-setting="auto_on_import" data-type="boolean" data-default='false' type="checkbox">导入新图后自动识图</label>
 <div class="full"><label>排除的分组 ID（含子分组）<input data-setting="excluded_collection_ids" data-type="string" data-default='""' aria-describedby="excluded-hint"></label><small id="excluded-hint">输入正整数，用逗号分隔，最多 200 个。</small></div></div></fieldset>
 <details id="privacy" hidden><summary>远端服务隐私确认</summary><p class="note">使用远端模型时，识图会发送预览图和提示词，文本搜索会发送搜索文字和提示词，可能产生费用。请先排除含敏感信息的分组。</p>
@@ -51,8 +54,7 @@
 <button id="retry" type="button" hidden>重试失败项</button></div>
 <fieldset class="group"><legend>批量识图</legend><div class="grid"><div class="field"><label for="scope">识图范围</label>
 <select id="scope"><option value="missing_description">缺描述</option><option value="untagged">无标签</option><option value="all">全库</option></select></div>
-<div class="field"><label for="limit">单次上限</label>
-<input id="limit" type="number" min="1" max="2000"></div>
+<div><label>本次批量上限<input data-setting="batch_limit" data-type="integer" data-default='100' type="number" min="1" max="2000"></label></div>
 <label class="check"><input type="checkbox" id="force"><span>强制重跑已缓存图片<small></small></span></label></div></fieldset>
 <div class="stack"><p role="status" id="policy"></p>
 <p role="status" id="info"></p>
