@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ohmymeme-plugin-ai-assistant"
-version = "0.2.2"
+version = "0.2.3"
 requires-python = ">=3.12"
 dependencies = ["ohmymeme-plugin-sdk>=3.2,<4"]
 

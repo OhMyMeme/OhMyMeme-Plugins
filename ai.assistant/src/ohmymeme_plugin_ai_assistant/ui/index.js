@@ -222,6 +222,12 @@ const statusLine = el('batch-status')
 let active, starting = false, submitting = false, stopping = false, refreshing = false
 let failuresList = []
 
+// 同步批处理状态和 OpenUI Task 组件的统一状态栏。
+function setTaskStatus(message) {
+  statusLine.textContent = message
+  el('status').textContent = message
+}
+
 // 等待后台准入时同样禁止重复启动。
 function render() {
   const busy = Boolean(active || starting || submitting)
@@ -293,20 +299,20 @@ async function poll(id) {
       if (progress?.total) {
         el('progress').max = progress.total
         el('progress').value = progress.processed
-        if (!stopping) statusLine.textContent = `已处理 ${progress.processed}/${progress.total}，更新 ${progress.updated}，跳过 ${progress.skipped}，失败 ${progress.failed}。${progress.current_name}`
+        if (!stopping) setTaskStatus(`已处理 ${progress.processed}/${progress.total}，更新 ${progress.updated}，跳过 ${progress.skipped}，失败 ${progress.failed}。${progress.current_name}`)
       }
       setTimeout(() => poll(id), 750)
       return
     }
     const result = task.result
     settleFailures(task)
-    statusLine.textContent = task.state === 'completed' && result ? `更新 ${result.updated}，跳过 ${result.skipped}，失败 ${result.failed}。${explain(result.error_code)}` : task.state === 'cancelled' ? '任务已停止，已提交的修改保留。' : '任务失败，请检查插件和模型设置。'
+    setTaskStatus(task.state === 'completed' && result ? `更新 ${result.updated}，跳过 ${result.skipped}，失败 ${result.failed}。${explain(result.error_code)}` : task.state === 'cancelled' ? '任务已停止，已提交的修改保留。' : '任务失败，请检查插件和模型设置。')
     showFailures()
     active = null
     refresh()
   } catch (_) {
     if (active !== id) return
-    statusLine.textContent = '无法读取任务状态，请重新打开面板。'
+    setTaskStatus('无法读取任务状态，请重新打开面板。')
     active = null
   }
   render()
@@ -319,7 +325,7 @@ function adopt(task) {
   active = task.task_id
   stopping = Boolean(task.cancel_requested)
   el('progress').removeAttribute('value')
-  statusLine.textContent = stopping ? '正在停止…' : '正在识图，关闭面板后任务仍会继续。'
+  setTaskStatus(stopping ? '正在停止…' : '正在识图，关闭面板后任务仍会继续。')
   render()
   poll(active)
 }
@@ -336,11 +342,11 @@ async function start(retry) {
   retrying = new Set(retry ? failuresList.slice(0, 200).map(item => item.meme_id) : [])
   const args = retry ? {retry_ids: [...retrying], force: true} : {scope: el('scope').value, limit: el('limit').valueAsNumber, force: el('force').checked}
   render()
-  statusLine.textContent = '正在请求启动…'
+  setTaskStatus('正在请求启动…')
   try {
     adopt(await call(action, args))
   } catch (error) {
-    statusLine.textContent = error.message
+    setTaskStatus(error.message)
   } finally {
     submitting = false
     render()
@@ -351,13 +357,13 @@ el('cancel').addEventListener('click', async () => {
   if (!id || stopping) return
   stopping = true
   render()
-  statusLine.textContent = '正在停止，等待当前请求结束…'
+  setTaskStatus('正在停止，等待当前请求结束…')
   try {
     await request('task.cancel', {task_id: id})
   } catch (error) {
     if (active !== id) return
     stopping = false
-    statusLine.textContent = error.message
+    setTaskStatus(error.message)
     render()
   }
 })

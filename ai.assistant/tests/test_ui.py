@@ -20,6 +20,8 @@ def test_ui():
     script = (UI / "index.js").read_text("utf8")
     assert "data.contribution?.id === 'batch'" in script
     assert "batch-section" in script
+    assert "function setTaskStatus(message)" in script
+    assert "el('status').textContent = message" in script
 
 
 def test_presets():
