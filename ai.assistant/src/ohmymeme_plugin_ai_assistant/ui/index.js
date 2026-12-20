@@ -55,6 +55,10 @@ function connect(init, update) {
     if (event.source !== parent || !data || typeof data !== 'object') return
     if (data.sdk === 3 && data.type === 'init' && !initialized) {
       initialized = true
+      const batchMode = data.contribution?.id === 'batch'
+      el('config').hidden = batchMode
+      el('batch-section').hidden = !batchMode
+      document.querySelector('.task').hidden = !batchMode
       el('config').disabled = false
       init(data)
     } else if (initialized && data.sdk === 3 && data.type === 'theme') {

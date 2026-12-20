@@ -17,6 +17,9 @@ def test_ui():
     assert "Generated from ui.openui" in content.decode()
     assert "data-setting=\"provider_preset\"" in content.decode()
     assert "data-setting=\"batch_limit\"" in content.decode()
+    script = (UI / "index.js").read_text("utf8")
+    assert "data.contribution?.id === 'batch'" in script
+    assert "batch-section" in script
 
 
 def test_presets():
